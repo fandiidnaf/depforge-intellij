@@ -100,13 +100,15 @@ class MavenCentralClient(
                     a.endsWith(".gradle.plugin") -> ArtifactKind.GRADLE_PLUGIN
                     else -> ArtifactKind.LIBRARY
                 }
+                val pluginId = if (kind == ArtifactKind.GRADLE_PLUGIN) a.removeSuffix(".gradle.plugin") else null
                 ArtifactCoordinate(
                     groupId = g,
                     artifactId = a,
                     latestVersion = v,
                     versions = listOf(v),
                     repoSource = RepoSource.MAVEN_CENTRAL,
-                    kind = kind
+                    kind = kind,
+                    pluginId = pluginId
                 )
             }
         }.getOrElse { emptyList() }

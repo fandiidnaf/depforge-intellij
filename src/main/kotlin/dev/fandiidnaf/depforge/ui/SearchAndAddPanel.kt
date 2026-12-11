@@ -160,27 +160,30 @@ class SearchAndAddPanel(
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
         }
 
-        // Row 1: Search input + primary Search button
-        val searchRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false }
+        // Row 1: Search input + Search + Refresh
+        val searchRow = JPanel(BorderLayout(4, 0)).apply { isOpaque = false }
         searchRow.add(searchField, BorderLayout.CENTER)
-        searchRow.add(searchButton, BorderLayout.EAST)
+        val searchActions = JPanel(FlowLayout(FlowLayout.RIGHT, 4, 0)).apply { isOpaque = false }
+        searchActions.add(searchButton)
+        searchActions.add(refreshProjectButton)
+        searchRow.add(searchActions, BorderLayout.EAST)
         north.add(searchRow)
 
-        // Row 2: Scope, pre-releases, refresh
-        val controlsRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 4)).apply { isOpaque = false }
-        controlsRow.add(JBLabel("Scope:"))
+        // Row 2: Scope, pre-releases, TOML, & muted project constraints
+        val controlsRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 3)).apply { isOpaque = false }
         controlsRow.add(scopeCombo)
         controlsRow.add(preReleaseCheckbox)
-        controlsRow.add(refreshProjectButton)
+        controlsRow.add(useCatalogCheckbox)
+        controlsRow.add(constraintsLabel)
         north.add(controlsRow)
 
-        // Row 3: Compact target matrix (works cleanly in narrow right sidebar)
+        // Row 3: Compact target selectors (Module, Source Set, Config)
         val targetPanel = JPanel(GridBagLayout()).apply {
             isOpaque = false
-            border = JBUI.Borders.empty(2, 0, 4, 0)
+            border = JBUI.Borders.empty(0, 0, 4, 0)
         }
         val gbc = GridBagConstraints().apply {
-            insets = Insets(2, 2, 2, 4)
+            insets = Insets(1, 2, 1, 4)
             fill = GridBagConstraints.HORIZONTAL
             anchor = GridBagConstraints.WEST
         }
@@ -196,24 +199,14 @@ class SearchAndAddPanel(
         gbc.gridx = 1; gbc.weightx = 1.0
         targetPanel.add(moduleCombo, gbc)
         gbc.gridx = 2; gbc.weightx = 0.0
-        targetPanel.add(JBLabel("Config:"), gbc)
+        targetPanel.add(JBLabel("Source:"), gbc)
         gbc.gridx = 3; gbc.weightx = 0.6
-        targetPanel.add(configCombo, gbc)
-
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0.0
-        targetPanel.add(JBLabel("Source Set:"), gbc)
-        gbc.gridx = 1; gbc.weightx = 1.0
         targetPanel.add(sourceSetCombo, gbc)
-        gbc.gridx = 2; gbc.gridwidth = 2; gbc.weightx = 0.6
-        targetPanel.add(useCatalogCheckbox, gbc)
+        gbc.gridx = 4; gbc.weightx = 0.0
+        targetPanel.add(JBLabel("Config:"), gbc)
+        gbc.gridx = 5; gbc.weightx = 0.6
+        targetPanel.add(configCombo, gbc)
         north.add(targetPanel)
-
-        val constraintsWrap = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
-            isOpaque = false
-            border = JBUI.Borders.emptyBottom(4)
-            add(constraintsLabel)
-        }
-        north.add(constraintsWrap)
         add(north, BorderLayout.NORTH)
 
         // Vertical splitter: Top = results/empty state, Bottom = selected options & docs/tree
@@ -228,29 +221,26 @@ class SearchAndAddPanel(
         val detailPanel = JPanel(BorderLayout(4, 4)).apply {
             border = JBUI.Borders.emptyTop(4)
         }
-        val detailHeader = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            isOpaque = false
-        }
         val titleRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { isOpaque = false }
         titleRow.add(detailTitleLabel)
         titleRow.add(versionCombo)
         titleRow.add(compatLabel)
-        detailHeader.add(titleRow)
+        detailPanel.add(titleRow, BorderLayout.NORTH)
 
+        pluginPolicyRow.alignmentX = LEFT_ALIGNMENT
         pluginPolicyRow.add(declareInRootCheckbox)
         pluginPolicyRow.add(applyInModuleCheckbox)
-        pluginPolicyRow.isVisible = false
-        detailHeader.add(pluginPolicyRow)
-        detailPanel.add(detailHeader, BorderLayout.NORTH)
 
+        val optionsScroll = JBScrollPane(optionsPanel).apply {
+            verticalScrollBar.unitIncrement = 16
+        }
         val detailTabs = JBTabbedPane()
-        detailTabs.addTab("Options", JBScrollPane(optionsPanel))
-        detailTabs.addTab("Docs", JBScrollPane(docsPane))
-        detailTabs.addTab("Tree", JBScrollPane(preInstallTree))
+        detailTabs.addTab("Options", optionsScroll)
+        detailTabs.addTab("Docs", JBScrollPane(docsPane).apply { verticalScrollBar.unitIncrement = 16 })
+        detailTabs.addTab("Tree", JBScrollPane(preInstallTree).apply { verticalScrollBar.unitIncrement = 16 })
         detailPanel.add(detailTabs, BorderLayout.CENTER)
 
-        val splitter = JBSplitter(true, 0.44f).apply {
+        val splitter = JBSplitter(true, 0.42f).apply {
             firstComponent = listCardPanel
             secondComponent = detailPanel
         }
@@ -410,11 +400,13 @@ class SearchAndAddPanel(
                 versionCombo.model = DefaultComboBoxModel(versions.toTypedArray())
                 item.match.resolvedPrimaryVersion?.let { versionCombo.selectedItem = it }
 
-                pluginPolicyRow.isVisible = recipe.plugins.isNotEmpty()
                 if (recipe.plugins.isNotEmpty()) {
                     optionsPanel.add(sectionHeader("Plugins"))
+                    optionsPanel.add(pluginPolicyRow)
                     recipe.plugins.forEach { plugin ->
-                        val cb = JBCheckBox("${plugin.pluginId} (${plugin.alias})", plugin.applyByDefault)
+                        val cb = JBCheckBox("${plugin.pluginId} (${plugin.alias})", plugin.applyByDefault).apply {
+                            alignmentX = LEFT_ALIGNMENT
+                        }
                         recipePluginCheckboxes.add(plugin to cb)
                         optionsPanel.add(cb)
                     }
@@ -424,7 +416,9 @@ class SearchAndAddPanel(
                 optionsPanel.add(sectionHeader("Artifacts"))
                 recipe.artifacts.forEach { art ->
                     val label = "${art.groupId}:${art.artifactId} [${art.kmpSourceSet} · ${art.defaultConfiguration}]"
-                    val cb = JBCheckBox(label, art.requiredByDefault)
+                    val cb = JBCheckBox(label, art.requiredByDefault).apply {
+                        alignmentX = LEFT_ALIGNMENT
+                    }
                     recipeArtifactCheckboxes.add(art to cb)
                     optionsPanel.add(cb)
                 }
@@ -440,7 +434,6 @@ class SearchAndAddPanel(
             is SearchListItem.ArtifactItem -> {
                 val art = item.artifact
                 detailTitleLabel.text = art.pluginId ?: art.artifactId
-                pluginPolicyRow.isVisible = (art.kind == ArtifactKind.GRADLE_PLUGIN)
 
                 versionCombo.model = DefaultComboBoxModel(art.versions.ifEmpty { listOf(art.latestVersion) }.toTypedArray())
                 versionCombo.selectedItem = art.latestVersion
@@ -512,15 +505,22 @@ class SearchAndAddPanel(
                 if (selectedItem is SearchListItem.ArtifactItem) {
                     bomMemberCheckboxes.clear()
                     optionsPanel.removeAll()
-                    if (isBom && bomMembers.isNotEmpty()) {
+                    if (artifact.kind == ArtifactKind.GRADLE_PLUGIN) {
+                        optionsPanel.add(sectionHeader("Gradle Plugin Scope"))
+                        optionsPanel.add(pluginPolicyRow)
+                    } else if (isBom && bomMembers.isNotEmpty()) {
                         optionsPanel.add(sectionHeader("BOM Managed Libraries (versionless in TOML)"))
                         bomMembers.take(40).forEach { member ->
-                            val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false)
+                            val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false).apply {
+                                alignmentX = LEFT_ALIGNMENT
+                            }
                             bomMemberCheckboxes.add(member to cb)
                             optionsPanel.add(cb)
                         }
                     } else {
-                        optionsPanel.add(JBLabel("${artifact.pluginId ?: artifact.coordinate}:$version"))
+                        optionsPanel.add(JBLabel("${artifact.pluginId ?: artifact.coordinate}:$version").apply {
+                            alignmentX = LEFT_ALIGNMENT
+                        })
                     }
                     optionsPanel.revalidate()
                     optionsPanel.repaint()
@@ -704,6 +704,7 @@ class SearchAndAddPanel(
     private fun sectionHeader(text: String): JBLabel = JBLabel(text).apply {
         font = font.deriveFont(Font.BOLD)
         border = JBUI.Borders.empty(4, 0, 2, 0)
+        alignmentX = LEFT_ALIGNMENT
     }
 
     private fun toSwingTreeNode(node: DependencyTreeNode): DefaultMutableTreeNode {

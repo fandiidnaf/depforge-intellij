@@ -200,15 +200,23 @@ class FederatedSearchService(
     private fun scoreMatch(item: ArtifactCoordinate, query: String): Int {
         val q = query.lowercase()
         val coord = item.coordinate.lowercase()
+        val g = item.groupId.lowercase()
         val a = item.artifactId.lowercase()
         val p = item.pluginId?.lowercase().orEmpty()
-        return when {
-            coord == q || p == q -> 0
-            a == q -> 1
-            a.startsWith(q) || p.startsWith(q) -> 2
-            a.contains(q) || p.contains(q) -> 3
-            else -> 4
+        val officialBonus = if (
+            g.startsWith("androidx.") || g.startsWith("com.google.") || g.startsWith("org.jetbrains.") ||
+            g.startsWith("app.cash.") || g.startsWith("io.ktor") || g.startsWith("io.insert-koin") ||
+            g.startsWith("com.squareup.") || g.startsWith("io.coil-kt")
+        ) 0 else 1
+
+        val base = when {
+            coord == q || p == q || g == q -> 0
+            a == q || p.endsWith(".$q") -> 2
+            a.startsWith(q) || g.endsWith(".$q") -> 4
+            a.contains(q) || p.contains(q) -> 6
+            else -> 8
         }
+        return base + officialBonus
     }
 
     private fun repoPriority(source: RepoSource): Int = when (source) {

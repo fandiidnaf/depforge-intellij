@@ -24,7 +24,8 @@ class DepForgeSettings : PersistentStateComponent<DepForgeSettings.State> {
         var includePreReleasesByDefault: Boolean = false,
         var declarePluginsInRootByDefault: Boolean = true,
         var applyPluginsInModuleByDefault: Boolean = true,
-        var createCatalogIfMissing: Boolean = true
+        var createCatalogIfMissing: Boolean = true,
+        var migratedToRightSidebar: Boolean = false
     )
 
     private var myState = State()

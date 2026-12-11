@@ -8,14 +8,23 @@ import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowAnchor
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
 import dev.fandiidnaf.depforge.settings.DepForgeConfigurable
+import dev.fandiidnaf.depforge.settings.DepForgeSettings
 
 class DepForgeToolWindowFactory : ToolWindowFactory, DumbAware {
 
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        val settings = DepForgeSettings.getInstance().state
+        if (!settings.migratedToRightSidebar) {
+            settings.migratedToRightSidebar = true
+            if (toolWindow.anchor != ToolWindowAnchor.RIGHT) {
+                toolWindow.setAnchor(ToolWindowAnchor.RIGHT, null)
+            }
+        }
         val depForgeService = project.service<DepForgeProjectService>()
         val contentFactory = ContentFactory.getInstance()
 
