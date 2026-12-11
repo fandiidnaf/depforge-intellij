@@ -29,9 +29,44 @@
     <depends>com.intellij.modules.lang</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <toolWindow
+                id="DepForge"
+                anchor="bottom"
+                secondary="false"
+                factoryClass="dev.fandiidnaf.depforge.ui.DepForgeToolWindowFactory"
+                icon="/icons/depforge.svg"/>
+
+        <projectConfigurable
+                parentId="tools"
+                instance="dev.fandiidnaf.depforge.settings.DepForgeConfigurable"
+                id="dev.fandiidnaf.depforge.settings"
+                displayName="DepForge"/>
+
         <notificationGroup
                 id="DepForge Notifications"
                 displayType="BALLOON"
                 isLogByDefault="true"/>
     </extensions>
+
+    <actions>
+        <action
+                id="dev.fandiidnaf.depforge.actions.OpenDepForgeAction"
+                class="dev.fandiidnaf.depforge.actions.OpenDepForgeAction"
+                text="Add Dependency with DepForge"
+                description="Open DepForge dependency, plugin, and BOM manager"
+                icon="/icons/depforge.svg">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+        <action
+                id="dev.fandiidnaf.depforge.actions.OrganizeWithDepForgeAction"
+                class="dev.fandiidnaf.depforge.actions.OrganizeWithDepForgeAction"
+                text="Organize &amp; Sort with DepForge"
+                description="Organize libs.versions.toml or build.gradle(.kts) alphabetically or by category"
+                icon="/icons/depforge.svg">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>
