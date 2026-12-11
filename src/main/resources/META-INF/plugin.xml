@@ -1,0 +1,37 @@
+<idea-plugin>
+    <id>dev.fandiidnaf.depforge</id>
+    <name>DepForge</name>
+    <vendor email="fandigit7@gmail.com" url="https://github.com/fandiidnaf/depforge-intellij">fandiidnaf</vendor>
+    <description><![CDATA[
+        <p><b>DepForge</b> is a multi-repository Gradle dependency, plugin, and BOM manager for Android, Kotlin Multiplatform (KMP), and JVM projects in Android Studio and IntelliJ IDEA.</p>
+        <ul>
+            <li><b>Federated Multi-Repository Search:</b> Search Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and custom project Maven repositories in one place — including libraries missing from curated-only tools (such as SQLDelight, Ktor, Room, Koin, and more).</li>
+            <li><b>KMP, Android &amp; Module Aware:</b> Detects KMP source sets (<code>commonMain</code>, <code>androidMain</code>, <code>iosMain</code>, <code>jvmMain</code>), Android modules, JVM modules, and <code>build-logic</code> convention plugins.</li>
+            <li><b>2-File Plugin Application:</b> Automatically declares <code>alias(libs.plugins.xxx) apply false</code> in root <code>build.gradle(.kts)</code> and applies <code>alias(libs.plugins.xxx)</code> in the target module.</li>
+            <li><b>Compatibility &amp; BOM Handling:</b> Aligns suggested versions with your project Kotlin/AGP/Gradle/SDK constraints, detects BOMs, inserts <code>platform(...)</code>, and keeps BOM-managed catalog entries versionless.</li>
+            <li><b>Alphabetical &amp; Grouped Formatting:</b> Organizes <code>libs.versions.toml</code> and <code>build.gradle(.kts)</code> cleanly A–Z or grouped by category with diff preview before applying changes.</li>
+            <li><b>Central Update Scanner &amp; Hybrid Dependency Tree:</b> Scan all catalog and build-script dependencies for updates, preview POM/GitHub documentation, and inspect pre-install and project dependency trees.</li>
+        </ul>
+    ]]></description>
+    <change-notes><![CDATA[
+        <h3>1.0.0</h3>
+        <ul>
+            <li>Initial public release of DepForge.</li>
+            <li>Federated search across Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and project custom repositories.</li>
+            <li>Bundled smart recipes + Gradle Module Metadata (<code>.module</code>) KMP source-set mapping.</li>
+            <li>2-file Gradle plugin insertion (root <code>apply false</code> + module apply), BOM <code>platform()</code> handling, and diff preview.</li>
+            <li>Alphabetical (A–Z) and category-grouped organizer for <code>libs.versions.toml</code> and <code>build.gradle(.kts)</code>.</li>
+            <li>Central update scanner and hybrid dependency tree inspector.</li>
+        </ul>
+    ]]></change-notes>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lang</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup
+                id="DepForge Notifications"
+                displayType="BALLOON"
+                isLogByDefault="true"/>
+    </extensions>
+</idea-plugin>
