@@ -2,7 +2,7 @@
 
 ## Opening DepForge
 
-- **Tool Window**: `View -> Tool Windows -> DepForge` (native header tabs: `Forge`, `Updates`, `Dependency Graph`, `Organizer`, plus Settings button in the title bar).
+- **Tool Window**: `View -> Tool Windows -> DepForge` (docked on the right sidebar with native tabs: `Forge`, `Updates`, `Tree`, `Organizer`, plus Settings icon in the title bar).
 - **Context Menu**: Right-click any `libs.versions.toml`, `build.gradle.kts`, or `build.gradle` file in the Editor or Project View and choose:
   - **Add Dependency with DepForge**
   - **Organize & Sort with DepForge**
@@ -10,41 +10,36 @@
 
 ---
 
-## 1. `Forge` Tab — 3-Zone Discovery, Options, & Live Code Preview
+## 1. `Forge` Tab — Search, Configure, & Add
 
-1. **Quick-Start or Search**: When idle, click any ecosystem card in the **Quick-Start** grid (`SQLDelight`, `Ktor`, `Koin`, `Room`, `Compose BOM`, etc.) or search Maven Central, Google Maven, Gradle Plugin Portal, JitPack, or `group:artifact`.
-2. **Filter Pills**: Narrow results with `All`, `Recipes`, `Maven Central`, `Google Maven`, `Plugins`, `BOMs`, or `JitPack`.
-3. **Target Selectors**: Pick your **Module** (`:shared [KMP]`, `:androidApp [APP]`), **Source Set** (`commonMain`, `androidMain`, `iosMain`, etc. for KMP), **Config** (`implementation`, `api`, `ksp`, ...), and **TOML Catalog** toggle.
-4. **Configure Options (Center Zone)**:
-   - **2-File Plugin Toggle**: Toggle `Declare in root (apply false)` and `Apply in target module` independently.
-   - **BOMs**: Check BOM-managed member libraries; DepForge inserts `implementation(platform(...))` and keeps member entries versionless in `libs.versions.toml`.
-5. **Inspect Live Output (Right Zone)**:
-   - **Live Code Preview**: Updates in real time as you toggle options, versions, or target modules.
-   - **Docs & Links**: POM metadata, KMP target pills, clickable Homepage/GitHub links, and README excerpt.
-   - **Transitive Tree**: Pre-install POM dependency tree.
-6. **Apply or Stage (`Forge Queue`)**:
-   - Click **Preview & Apply** for immediate confirmation, or **`+ Stage to Queue`** to collect multiple libraries/plugins across different modules and apply them together with **Apply Queue (N)**.
+1. **Search**: Enter a keyword (`sqldelight`, `ktor`, `koin`, `room`, `compose-bom`), exact Maven coordinate (`group:artifact`), or Gradle plugin ID (`app.cash.sqldelight`), or click one of the quick examples (`Try: sqldelight · ktor · koin · room · compose-bom`).
+2. **Scope Filter**: Narrow results to `All`, `Recipes`, `Libraries`, `Plugins`, or `BOMs`.
+3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`), **Source Set** (`commonMain`, `androidMain`, `iosMain`, etc. for KMP), **Config** (`implementation`, `api`, `ksp`, ...), and **Use libs.versions.toml**.
+4. **Review Detail Tabs**:
+   - **Options**: Check companion plugins (`Declare in root (apply false)` + `Apply in target module`), recipe artifacts, or BOM managed members (inserted via `platform(...)` with versionless catalog entries).
+   - **Docs**: POM description, KMP targets, license, clickable homepage/GitHub links, and README excerpt.
+   - **Tree**: Pre-install POM transitive dependency tree.
+5. Click **Preview & Add** to inspect the exact multi-file diff before writing.
 
 ---
 
 ## 2. `Updates` Tab — Central Update Scanner
 
-1. Click **Scan Central Updates**; the tab title updates dynamically (`Updates (N)`).
-2. Inspect KPI pills (`Total`, `Patch`, `Minor`, `Major`, `Warn`) and filter via `All`, `Patch & Minor`, `Major`, `Plugins`, `Warnings`, or text search.
-3. Click any row to view its **inline diff preview** on the right, then click **Select Patch & Minor** (or check specific rows) and **Preview & Update Selected**.
+1. Click **Scan Updates**; the tab title updates dynamically (`Updates (N)`).
+2. Filter results in real time or click **Select Patch/Minor** to select safe updates.
+3. Click **Update Selected** to preview the diff and update `libs.versions.toml` and hardcoded coordinates cleanly.
 
 ---
 
-## 3. `Dependency Graph` Tab — Hybrid Tree & Node Inspector
+## 3. `Tree` Tab — Project & Gradle Dependency Tree
 
-- **Instant Project Tree**: Displays all modules, applied plugins, source sets, BOM `platform()` entries, and cross-module version conflicts immediately.
-- **Live Tree Filter & Node Inspector**: Filter nodes in real time and click any node to inspect its coordinate, requested/resolved versions, conflict status, and which modules use it.
-- **Resolve Full Transitive (Gradle)**: Select a module (and optional configuration such as `releaseRuntimeClasspath`) to run Gradle's dependency graph and highlight resolved conflicts (`->`).
+- **Instant Project Tree**: Shows modules, applied plugins, source sets, BOM `platform()` entries, and cross-module conflicts immediately.
+- **Filter & Full Gradle Graph**: Filter nodes by keyword or select a module and click **Resolve Transitive** to inspect the complete Gradle dependency tree with conflict highlighting.
 
 ---
 
-## 4. `Organizer` Tab — Live Before/After Formatting
+## 4. `Organizer` Tab — A–Z & Grouped Formatting
 
-1. Switch between **Grouped by Category + A–Z** (`# --- Category ---` / `// --- config ---`) and **Alphabetical (A–Z)**.
-2. Select any file (`libs.versions.toml` or `build.gradle(.kts)`) on the left to see its **Live Diff Preview** on the right immediately, with `Needs Sort` / `Clean` badges.
-3. Click **Apply Organization** to format all dirty files cleanly while preserving custom comments and keeping `platform(...)` BOMs pinned first.
+1. Choose **Grouped by Category + A–Z** (`# --- Category ---` / `// --- config ---`) or **Alphabetical (A–Z)**.
+2. Toggle whether to include `libs.versions.toml` and `build.gradle(.kts)` files.
+3. Click **Preview & Organize** to review the exact diff and apply while preserving custom comments and keeping `platform(...)` BOMs pinned first.

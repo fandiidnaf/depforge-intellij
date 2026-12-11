@@ -20,7 +20,7 @@ class UiRefinementTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun `batch planner merges multi-module forge queue across kmp shared and androidApp`() {
+    fun `batch planner merges multi-module changes and renders clean diff html`() {
         val root = tempFolder.newFolder("forge-batch")
         File(root, "gradle").mkdirs()
         File(root, "gradle/libs.versions.toml").writeText(VersionCatalogEngine.createEmptyCatalog())
@@ -55,47 +55,50 @@ class UiRefinementTest {
         val sharedMod = snapshot.modules.first { it.gradlePath == ":shared" }
         val appMod = snapshot.modules.first { it.gradlePath == ":androidApp" }
 
-        val queue = ForgeQueueModel()
-        queue.addOrReplace(
-            StagedForgeItem(
-                id = "sql",
-                label = "SQLDelight -> :shared",
-                targetModule = sharedMod,
-                plugins = listOf(PlannedPluginInsert("app.cash.sqldelight", "2.0.2", "sqldelight")),
-                dependencies = listOf(
-                    PlannedDependencyInsert("app.cash.sqldelight", "runtime", "2.0.2", targetSourceSet = "commonMain", preferredAlias = "sqldelight-runtime", sharedVersionKey = "sqldelight")
-                )
-            )
-        )
-        queue.addOrReplace(
-            StagedForgeItem(
-                id = "compose",
-                label = "Compose BOM -> :androidApp",
-                targetModule = appMod,
-                plugins = emptyList(),
-                dependencies = listOf(
-                    PlannedDependencyInsert("androidx.compose", "compose-bom", "2025.02.00", isBomPlatform = true, preferredAlias = "androidx-compose-bom"),
-                    PlannedDependencyInsert("androidx.compose.material3", "material3", null, isBomManagedMember = true, preferredAlias = "androidx-compose-material3")
-                )
-            )
-        )
-
-        assertEquals(2, queue.size())
         val previews = InsertionPlanner.planBatch(
-            queue.all().map { item ->
+            listOf(
                 InsertionPlanRequest(
                     snapshot = snapshot,
-                    targetModule = item.targetModule,
-                    plugins = item.plugins,
-                    dependencies = item.dependencies
+                    targetModule = sharedMod,
+                    plugins = listOf(PlannedPluginInsert("app.cash.sqldelight", "2.0.2", "sqldelight")),
+                    dependencies = listOf(
+                        PlannedDependencyInsert(
+                            groupId = "app.cash.sqldelight",
+                            artifactId = "runtime",
+                            version = "2.0.2",
+                            targetSourceSet = "commonMain",
+                            preferredAlias = "sqldelight-runtime",
+                            sharedVersionKey = "sqldelight"
+                        )
+                    )
+                ),
+                InsertionPlanRequest(
+                    snapshot = snapshot,
+                    targetModule = appMod,
+                    plugins = emptyList(),
+                    dependencies = listOf(
+                        PlannedDependencyInsert(
+                            groupId = "androidx.compose",
+                            artifactId = "compose-bom",
+                            version = "2025.02.00",
+                            isBomPlatform = true,
+                            preferredAlias = "androidx-compose-bom"
+                        ),
+                        PlannedDependencyInsert(
+                            groupId = "androidx.compose.material3",
+                            artifactId = "material3",
+                            version = null,
+                            isBomManagedMember = true,
+                            preferredAlias = "androidx-compose-material3"
+                        )
+                    )
                 )
-            }
+            )
         )
 
         assertEquals(4, previews.size) // libs.versions.toml, root, shared, androidApp
-        val html = DiffHtmlRenderer.renderMultiFilePreview(previews)
-        assertTrue(html.contains("sqldelight"))
-        assertTrue(html.contains("compose-bom"))
-        assertTrue(html.contains("apply&nbsp;false"))
+        val tomlDiff = DiffHtmlRenderer.renderSingleFile(previews.first { it.relativePath.endsWith(".toml") })
+        assertTrue(tomlDiff.contains("sqldelight"))
+        assertTrue(tomlDiff.contains("compose-bom"))
     }
 }

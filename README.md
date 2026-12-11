@@ -24,13 +24,14 @@ Unlike curated-only dependency tools that miss libraries like **SQLDelight**, De
   - **Smart Positional Insert** places new entries directly in A–Z / category order without scrambling team comments, and the **Format & Organize** tab/context action reorganizes `libs.versions.toml` and `build.gradle(.kts)` / `build.gradle` in **Grouped by Category + A–Z** or **Flat A–Z** mode.
 - **Central Update Scanner**
   - Scans both `libs.versions.toml` and hardcoded coordinates in build scripts, classifies **Patch / Minor / Major** bumps with compatibility badges, and supports batch updates.
-- **JetBrains New UI 4-Tab Workspace (`Forge`, `Updates`, `Dependency Graph`, `Organizer`)**
-  - **3-Zone `Forge` Workspace**: Quick-Start ecosystem grid when idle, 2-line rich result cards with repo/kind filter pills (`Recipes`, `Maven Central`, `Google`, `Plugins`, `BOMs`, `JitPack`), interactive module/source-set options, **Live Code Preview** (`libs.versions.toml` + `.kts` updating in real time), and **Forge Queue** to stage multiple libraries across modules in a single Gradle sync.
+- **Clean Right-Sidebar Workspace (`Forge`, `Updates`, `Tree`, `Organizer`)**
+  - Docked cleanly on the right sidebar (`anchor="right"`) like Android Studio's Gradle panel so your `build.gradle.kts` and `libs.versions.toml` remain wide open in the editor.
+  - Linear, distraction-free vertical flow: search & scope selector, compact target module/source-set picker, native 2-line results list, options/docs/tree detail tabs, and one clear primary action per tab.
 - **Documentation Preview & Hybrid Dependency Tree**
   - Previews `.pom` descriptions, licenses, KMP targets from `.module`, clickable homepage/SCM links, and GitHub README summaries before installing.
-  - Inspects **Pre-install POM Transitive Trees**, **Instant Project Trees** with live node filtering & cross-module inspector, and **Full Gradle Transitive Graphs** (via `./gradlew :module:dependencies`) with version conflict highlighting.
-- **Live Diff Previews Everywhere**
-  - Inline live diff previews in `Forge`, `Updates`, and `Organizer`, plus a multi-file confirmation diff dialog before writing to disk.
+  - Inspects **Pre-install POM Transitive Trees**, **Instant Project Trees** with live node filtering, and **Full Gradle Transitive Graphs** (via `./gradlew :module:dependencies`) with version conflict highlighting.
+- **Confirmation Diff Preview**
+  - Every add, update, or organize operation opens a multi-file diff preview dialog before writing to disk.
 
 ---
 
