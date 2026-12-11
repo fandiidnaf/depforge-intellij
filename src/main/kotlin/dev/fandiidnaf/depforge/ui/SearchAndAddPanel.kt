@@ -26,7 +26,6 @@ import dev.fandiidnaf.depforge.model.ArtifactKind
 import dev.fandiidnaf.depforge.model.ModuleInfo
 import dev.fandiidnaf.depforge.model.ModuleType
 import dev.fandiidnaf.depforge.model.ProjectSnapshot
-import dev.fandiidnaf.depforge.model.SortMode
 import dev.fandiidnaf.depforge.repo.ModuleMetadataParser
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
 import dev.fandiidnaf.depforge.settings.DepForgeSettings
@@ -244,11 +243,11 @@ class SearchAndAddPanel(
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = JBUI.Borders.empty(16, 10)
         }
-        val title = JBLabel("Search across public & project repositories").apply {
+        val title = JBLabel("Search repositories").apply {
             font = font.deriveFont(Font.BOLD)
             alignmentX = LEFT_ALIGNMENT
         }
-        val desc = JBLabel("<html>Type a keyword, group ID (e.g. app.cash.sqldelight), or coordinate (group:artifact).</html>").apply {
+        val desc = JBLabel("Maven Central, Google Maven, Gradle Plugin Portal, and JitPack.").apply {
             foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
             border = JBUI.Borders.empty(4, 0, 0, 0)
             alignmentX = LEFT_ALIGNMENT
@@ -490,7 +489,6 @@ class SearchAndAddPanel(
         if (selectedVersion.isBlank()) return
         val selectedSs = (sourceSetCombo.selectedItem as? String)?.takeIf { targetMod.type == ModuleType.KMP && it != "default" }
         val selectedCfg = configCombo.selectedItem as? String ?: "implementation"
-        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
 
         val plugins = mutableListOf<PlannedPluginInsert>()
         val deps = mutableListOf<PlannedDependencyInsert>()
@@ -538,8 +536,7 @@ class SearchAndAddPanel(
                 plugins = plugins,
                 dependencies = deps,
                 useVersionCatalog = useCatalogCheckbox.isSelected,
-                createCatalogIfMissing = DepForgeSettings.getInstance().state.createCatalogIfMissing,
-                sortMode = sortMode
+                createCatalogIfMissing = DepForgeSettings.getInstance().state.createCatalogIfMissing
             )
         )
         if (previews.isEmpty()) {

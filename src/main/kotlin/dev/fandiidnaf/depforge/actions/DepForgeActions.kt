@@ -9,7 +9,6 @@ import com.intellij.openapi.wm.ToolWindowManager
 import dev.fandiidnaf.depforge.catalog.VersionCatalogEngine
 import dev.fandiidnaf.depforge.model.FileChangePreview
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
-import dev.fandiidnaf.depforge.settings.DepForgeSettings
 import dev.fandiidnaf.depforge.ui.DiffPreviewDialog
 import dev.fandiidnaf.depforge.writer.BuildScriptWriter
 import java.io.File
@@ -40,16 +39,15 @@ class OrganizeWithDepForgeAction : AnAction() {
         val ioFile = File(vf.path)
         if (!ioFile.isFile) return
 
-        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
         val original = ioFile.readText()
         val updated = if (ioFile.name.endsWith(".toml")) {
-            VersionCatalogEngine.organize(original, sortMode)
+            VersionCatalogEngine.organize(original)
         } else {
-            BuildScriptWriter.organizeDependencies(original, sortMode)
+            BuildScriptWriter.organizeDependencies(original)
         }
 
         if (updated == original) {
-            service.notifyMessage("DepForge", "${ioFile.name} is already organized (${sortMode.displayName}).")
+            service.notifyMessage("DepForge", "${ioFile.name} is already sorted alphabetically (A–Z).")
             return
         }
 

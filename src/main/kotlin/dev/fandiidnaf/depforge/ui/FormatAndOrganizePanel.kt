@@ -11,9 +11,7 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import dev.fandiidnaf.depforge.catalog.VersionCatalogEngine
 import dev.fandiidnaf.depforge.model.FileChangePreview
-import dev.fandiidnaf.depforge.model.SortMode
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
-import dev.fandiidnaf.depforge.settings.DepForgeSettings
 import dev.fandiidnaf.depforge.writer.BuildScriptWriter
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -21,7 +19,6 @@ import java.io.File
 import javax.swing.BoxLayout
 import javax.swing.DefaultListModel
 import javax.swing.JButton
-import javax.swing.JComboBox
 import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.ListSelectionModel
@@ -38,9 +35,6 @@ class FormatAndOrganizePanel(
     private val onAfterOrganized: () -> Unit
 ) : JPanel(BorderLayout(6, 6)) {
 
-    private val sortModeCombo = JComboBox(SortMode.entries.toTypedArray()).apply {
-        selectedItem = DepForgeSettings.getInstance().state.defaultSortMode
-    }
     private val includeCatalogCheckbox = JBCheckBox("libs.versions.toml", true)
     private val includeBuildScriptsCheckbox = JBCheckBox("build.gradle(.kts)", true)
     private val refreshButton = JButton(AllIcons.Actions.Refresh).apply {
@@ -53,22 +47,18 @@ class FormatAndOrganizePanel(
 
     private val filesModel = DefaultListModel<OrganizerFileItem>()
     private val filesList = JBList(filesModel)
-    private val organizeButton = JButton("Preview & Organize")
+    private val organizeButton = JButton("Preview & Sort A–Z")
 
     init {
         border = JBUI.Borders.empty(8)
 
         val north = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        val row1 = JPanel(FlowLayout(FlowLayout.LEFT, 4, 2)).apply { isOpaque = false }
-        row1.add(JBLabel("Order:"))
-        row1.add(sortModeCombo)
+        val row1 = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { isOpaque = false }
+        row1.add(JBLabel("Sort alphabetically (A–Z):"))
+        row1.add(includeCatalogCheckbox)
+        row1.add(includeBuildScriptsCheckbox)
         row1.add(refreshButton)
         north.add(row1)
-
-        val row2 = JPanel(FlowLayout(FlowLayout.LEFT, 4, 2)).apply { isOpaque = false }
-        row2.add(includeCatalogCheckbox)
-        row2.add(includeBuildScriptsCheckbox)
-        north.add(row2)
 
         val statusWrap = JPanel(FlowLayout(FlowLayout.LEFT, 0, 4)).apply {
             isOpaque = false
@@ -99,7 +89,6 @@ class FormatAndOrganizePanel(
         footer.add(organizeButton)
         add(footer, BorderLayout.SOUTH)
 
-        sortModeCombo.addActionListener { refreshFilesList() }
         includeCatalogCheckbox.addActionListener { refreshFilesList() }
         includeBuildScriptsCheckbox.addActionListener { refreshFilesList() }
         refreshButton.addActionListener { refreshFilesList() }
@@ -111,7 +100,6 @@ class FormatAndOrganizePanel(
     fun refreshFilesList() {
         val snapshot = service.getSnapshot(forceRefresh = true)
         val rootDir = File(snapshot.rootDir)
-        val sortMode = sortModeCombo.selectedItem as? SortMode ?: SortMode.GROUPED_ALPHA
 
         filesModel.clear()
         var dirtyCount = 0
@@ -120,7 +108,7 @@ class FormatAndOrganizePanel(
             val file = File(snapshot.versionCatalogPath)
             if (file.isFile) {
                 val orig = file.readText()
-                val organized = VersionCatalogEngine.organize(orig, sortMode)
+                val organized = VersionCatalogEngine.organize(orig)
                 val rel = runCatching { file.relativeTo(rootDir).path }.getOrElse { file.name }
                 val dirty = organized != orig
                 if (dirty) dirtyCount++
@@ -140,7 +128,7 @@ class FormatAndOrganizePanel(
                 val file = File(mod.buildFilePath)
                 if (!file.isFile) continue
                 val orig = file.readText()
-                val organized = BuildScriptWriter.organizeDependencies(orig, sortMode)
+                val organized = BuildScriptWriter.organizeDependencies(orig)
                 val rel = runCatching { file.relativeTo(rootDir).path }.getOrElse { file.name }
                 val dirty = organized != orig
                 if (dirty) dirtyCount++
@@ -155,9 +143,9 @@ class FormatAndOrganizePanel(
         }
 
         statusLabel.text = if (dirtyCount > 0) {
-            "$dirtyCount file(s) can be organized"
+            "$dirtyCount file(s) can be sorted A–Z"
         } else {
-            "All selected files are already organized"
+            "All selected files are already sorted A–Z"
         }
         organizeButton.isEnabled = dirtyCount > 0
     }
@@ -165,11 +153,10 @@ class FormatAndOrganizePanel(
     private fun applyOrganization() {
         val previews = (0 until filesModel.size()).mapNotNull { filesModel[it].preview }
         if (previews.isEmpty()) return
-        val sortMode = sortModeCombo.selectedItem as? SortMode ?: SortMode.GROUPED_ALPHA
 
-        val dialog = DiffPreviewDialog(project, previews, "DepForge — Organize (${sortMode.displayName})")
+        val dialog = DiffPreviewDialog(project, previews, "DepForge — Sort Alphabetically (A–Z)")
         if (dialog.showAndGet()) {
-            service.applyChangesAndNotify(previews, "DepForge Organized Build & Catalog Files")
+            service.applyChangesAndNotify(previews, "DepForge Sorted Build & Catalog Files")
             refreshFilesList()
             onAfterOrganized()
         }

@@ -1,9 +1,5 @@
 package dev.fandiidnaf.depforge.catalog
 
-import dev.fandiidnaf.depforge.model.ArtifactKind
-import dev.fandiidnaf.depforge.model.LibraryCategory
-import dev.fandiidnaf.depforge.model.SortMode
-
 data class CatalogVersionEntry(
     val key: String,
     val version: String,
@@ -334,7 +330,7 @@ object VersionCatalogEngine {
     }
 
     /**
-     * Inserts or updates a library entry positionally (A-Z or within matching category group if present).
+     * Inserts a library entry alphabetically (A-Z) without disturbing existing comments.
      */
     fun insertLibrary(
         content: String,
@@ -342,8 +338,7 @@ object VersionCatalogEngine {
         groupId: String,
         artifactId: String,
         versionRef: String? = null,
-        inlineVersion: String? = null,
-        sortMode: SortMode = SortMode.GROUPED_ALPHA
+        inlineVersion: String? = null
     ): String {
         val base = content.ifBlank { createEmptyCatalog() }
         val model = parse(base)
@@ -355,33 +350,11 @@ object VersionCatalogEngine {
         val newLine = formatLibraryLine(alias, groupId, artifactId, versionRef, inlineVersion)
         val bounds = findSectionBounds(lines, "libraries")
         if (bounds == null) {
-            val additions = mutableListOf("", "[libraries]")
-            if (sortMode == SortMode.GROUPED_ALPHA) {
-                val cat = LibraryCategory.classify(groupId, artifactId)
-                additions.add("# --- ${cat.displayName} ---")
-            }
-            additions.add(newLine)
-            return (lines + additions).joinToString("\n").ensureTrailingNewline()
+            return (lines + listOf("", "[libraries]", newLine)).joinToString("\n").ensureTrailingNewline()
         }
 
-        val category = LibraryCategory.classify(groupId, artifactId)
-        val insertIdx = if (sortMode == SortMode.GROUPED_ALPHA) {
-            findGroupedInsertIndex(lines, bounds.first, bounds.second, alias, category)
-        } else {
-            findAlphabeticalInsertIndex(lines, bounds.first, bounds.second, alias)
-        }
-
-        if (insertIdx is InsertTarget.InsideGroup) {
-            lines.add(insertIdx.index, newLine)
-        } else if (insertIdx is InsertTarget.CreateGroup) {
-            val block = mutableListOf<String>()
-            if (insertIdx.index > bounds.first && lines[insertIdx.index - 1].isNotBlank()) {
-                block.add("")
-            }
-            block.add("# --- ${category.displayName} ---")
-            block.add(newLine)
-            lines.addAll(insertIdx.index, block)
-        }
+        val insertIdx = findAlphabeticalInsertIndex(lines, bounds.first, bounds.second, alias)
+        lines.add(insertIdx, newLine)
         return lines.joinToString("\n").ensureTrailingNewline()
     }
 
@@ -455,14 +428,13 @@ object VersionCatalogEngine {
     }
 
     /**
-     * Full catalog organizer: cleanly sorts [versions], [libraries], [plugins], [bundles]
-     * either Alphabetically (A-Z) or Grouped by Category + A-Z while preserving custom comments.
+     * Full catalog organizer: cleanly sorts [versions], [libraries], [bundles], and [plugins]
+     * alphabetically (A-Z) while preserving custom comments.
      */
-    fun organize(content: String, sortMode: SortMode): String {
+    fun organize(content: String): String {
         val model = parse(content)
         val out = mutableListOf<String>()
 
-        // Preserve any file-header comments before the first [section]
         val leadingFileComments = content.lines().takeWhile { sectionHeaderRegex.matchEntire(it.trim()) == null }
             .filter { it.trim().startsWith("#") && !autoGroupCommentRegex.matches(it.trim()) }
         if (leadingFileComments.isNotEmpty()) {
@@ -470,59 +442,24 @@ object VersionCatalogEngine {
             out.add("")
         }
 
-        // [versions]
         if (model.versions.isNotEmpty()) {
             out.add("[versions]")
-            if (sortMode == SortMode.GROUPED_ALPHA) {
-                val versionCategory = buildVersionCategoryMap(model)
-                val grouped = model.versions.groupBy { versionCategory[it.key] ?: LibraryCategory.OTHER }
-                    .toSortedMap(compareBy<LibraryCategory> { it.sortOrder }.thenBy { it.displayName })
-                var firstGroup = true
-                for ((cat, entries) in grouped) {
-                    if (!firstGroup) out.add("")
-                    firstGroup = false
-                    out.add("# --- ${cat.displayName} ---")
-                    entries.sortedBy { it.key.lowercase() }.forEach { entry ->
-                        out.addAll(entry.leadingComments)
-                        out.add(entry.rawLine)
-                    }
-                }
-            } else {
-                model.versions.sortedBy { it.key.lowercase() }.forEach { entry ->
-                    out.addAll(entry.leadingComments)
-                    out.add(entry.rawLine)
-                }
+            model.versions.sortedBy { it.key.lowercase() }.forEach { entry ->
+                out.addAll(entry.leadingComments)
+                out.add(entry.rawLine)
             }
             out.add("")
         }
 
-        // [libraries]
         if (model.libraries.isNotEmpty()) {
             out.add("[libraries]")
-            if (sortMode == SortMode.GROUPED_ALPHA) {
-                val grouped = model.libraries.groupBy {
-                    LibraryCategory.classify(it.groupId, it.artifactId, if (it.isBom) ArtifactKind.BOM else ArtifactKind.LIBRARY)
-                }.toSortedMap(compareBy<LibraryCategory> { it.sortOrder }.thenBy { it.displayName })
-                var firstGroup = true
-                for ((cat, entries) in grouped) {
-                    if (!firstGroup) out.add("")
-                    firstGroup = false
-                    out.add("# --- ${cat.displayName} ---")
-                    entries.sortedBy { it.alias.lowercase() }.forEach { entry ->
-                        out.addAll(entry.leadingComments)
-                        out.add(entry.rawLine)
-                    }
-                }
-            } else {
-                model.libraries.sortedBy { it.alias.lowercase() }.forEach { entry ->
-                    out.addAll(entry.leadingComments)
-                    out.add(entry.rawLine)
-                }
+            model.libraries.sortedBy { it.alias.lowercase() }.forEach { entry ->
+                out.addAll(entry.leadingComments)
+                out.add(entry.rawLine)
             }
             out.add("")
         }
 
-        // [bundles]
         if (model.bundles.isNotEmpty()) {
             out.add("[bundles]")
             model.bundles.sortedBy { it.alias.lowercase() }.forEach { bundle ->
@@ -532,7 +469,6 @@ object VersionCatalogEngine {
             out.add("")
         }
 
-        // [plugins]
         if (model.plugins.isNotEmpty()) {
             out.add("[plugins]")
             model.plugins.sortedBy { it.alias.lowercase() }.forEach { plugin ->
@@ -543,92 +479,6 @@ object VersionCatalogEngine {
         }
 
         return out.joinToString("\n").trimEnd() + "\n"
-    }
-
-    private fun buildVersionCategoryMap(model: VersionCatalogModel): Map<String, LibraryCategory> {
-        val map = mutableMapOf<String, LibraryCategory>()
-        model.libraries.forEach { lib ->
-            val ref = lib.versionRef ?: return@forEach
-            val cat = LibraryCategory.classify(lib.groupId, lib.artifactId, if (lib.isBom) ArtifactKind.BOM else ArtifactKind.LIBRARY)
-            map.putIfAbsent(ref, cat)
-        }
-        model.plugins.forEach { plugin ->
-            val ref = plugin.versionRef ?: return@forEach
-            map.putIfAbsent(ref, LibraryCategory.BUILD_PLUGINS)
-        }
-        model.versions.forEach { ver ->
-            if (!map.containsKey(ver.key)) {
-                val k = ver.key.lowercase()
-                map[ver.key] = when {
-                    k.contains("agp") || k.contains("gradle") || k.contains("ksp") -> LibraryCategory.BUILD_PLUGINS
-                    k.contains("kotlin") || k.contains("coroutines") -> LibraryCategory.KOTLIN_CORE
-                    k.contains("compose") -> LibraryCategory.COMPOSE
-                    k.contains("androidx") || k.contains("core") || k.contains("lifecycle") -> LibraryCategory.ANDROIDX
-                    k.contains("ktor") || k.contains("okhttp") || k.contains("retrofit") -> LibraryCategory.NETWORKING
-                    k.contains("room") || k.contains("sqldelight") -> LibraryCategory.DATABASE
-                    k.contains("koin") || k.contains("hilt") -> LibraryCategory.DI_ASYNC
-                    k.contains("junit") || k.contains("mockk") || k.contains("turbine") -> LibraryCategory.TESTING
-                    else -> LibraryCategory.OTHER
-                }
-            }
-        }
-        return map
-    }
-
-    private sealed class InsertTarget {
-        data class InsideGroup(val index: Int) : InsertTarget()
-        data class CreateGroup(val index: Int) : InsertTarget()
-    }
-
-    private fun findGroupedInsertIndex(
-        lines: List<String>,
-        start: Int,
-        end: Int,
-        alias: String,
-        category: LibraryCategory
-    ): InsertTarget {
-        val headerText = "# --- ${category.displayName} ---"
-        var groupStart = -1
-        for (i in start until end) {
-            if (lines[i].trim() == headerText) {
-                groupStart = i + 1
-                break
-            }
-        }
-
-        if (groupStart != -1) {
-            var groupEnd = groupStart
-            while (groupEnd < end) {
-                val t = lines[groupEnd].trim()
-                if (autoGroupCommentRegex.matches(t)) break
-                groupEnd++
-            }
-            val pos = findAlphabeticalInsertIndex(lines, groupStart, groupEnd, alias)
-            return InsertTarget.InsideGroup(pos)
-        }
-
-        // Check if existing file uses group headers; if yes, place new group in sortOrder
-        val hasAnyGroupHeader = (start until end).any { autoGroupCommentRegex.matches(lines[it].trim()) }
-        if (!hasAnyGroupHeader) {
-            return InsertTarget.InsideGroup(findAlphabeticalInsertIndex(lines, start, end, alias))
-        }
-
-        var insertPos = end
-        for (i in start until end) {
-            val t = lines[i].trim()
-            if (autoGroupCommentRegex.matches(t)) {
-                val label = t.removePrefix("#").trim().removeSurrounding("---").trim()
-                val existingCat = LibraryCategory.entries.firstOrNull { it.displayName == label }
-                if (existingCat != null && existingCat.sortOrder > category.sortOrder) {
-                    insertPos = i
-                    break
-                }
-            }
-        }
-        while (insertPos > start && lines[insertPos - 1].isBlank()) {
-            insertPos--
-        }
-        return InsertTarget.CreateGroup(insertPos)
     }
 
     private fun findAlphabeticalInsertIndex(lines: List<String>, start: Int, end: Int, newKey: String): Int {

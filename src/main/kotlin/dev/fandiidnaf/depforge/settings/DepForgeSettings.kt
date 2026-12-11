@@ -7,10 +7,8 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.ui.DialogPanel
-import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.panel
-import dev.fandiidnaf.depforge.model.SortMode
 
 @Service(Service.Level.APP)
 @State(
@@ -20,7 +18,6 @@ import dev.fandiidnaf.depforge.model.SortMode
 class DepForgeSettings : PersistentStateComponent<DepForgeSettings.State> {
 
     data class State(
-        var defaultSortMode: SortMode = SortMode.GROUPED_ALPHA,
         var includePreReleasesByDefault: Boolean = false,
         var declarePluginsInRootByDefault: Boolean = true,
         var applyPluginsInModuleByDefault: Boolean = true,
@@ -47,13 +44,6 @@ class DepForgeConfigurable : BoundConfigurable("DepForge") {
 
     override fun createPanel(): DialogPanel = panel {
         group("Catalog & Build Script Formatting") {
-            row("Default sort mode:") {
-                comboBox(SortMode.entries)
-                    .bindItem(
-                        { settings.state.defaultSortMode },
-                        { settings.state.defaultSortMode = it ?: SortMode.GROUPED_ALPHA }
-                    )
-            }
             row {
                 checkBox("Create gradle/libs.versions.toml automatically if missing")
                     .bindSelected(settings.state::createCatalogIfMissing)

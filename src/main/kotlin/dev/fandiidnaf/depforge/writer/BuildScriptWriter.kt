@@ -2,7 +2,6 @@ package dev.fandiidnaf.depforge.writer
 
 import dev.fandiidnaf.depforge.catalog.AliasNormalizer
 import dev.fandiidnaf.depforge.model.BuildScriptDsl
-import dev.fandiidnaf.depforge.model.SortMode
 
 object BuildScriptWriter {
 
@@ -120,9 +119,9 @@ object BuildScriptWriter {
 
     /**
      * Organizes all `dependencies { ... }` blocks in the build script:
-     * pins `platform(...)` BOMs first, groups by configuration priority, and sorts A-Z inside each group.
+     * pins `platform(...)` BOMs first, then sorts by configuration priority and A-Z within each configuration.
      */
-    fun organizeDependencies(content: String, sortMode: SortMode): String {
+    fun organizeDependencies(content: String): String {
         val matches = Regex("""(?m)^\s*(?:[A-Za-z0-9_]+\.)?dependencies\s*\{""").findAll(content).toList()
         if (matches.isEmpty()) return content
 
@@ -132,7 +131,7 @@ object BuildScriptWriter {
             val openIdx = result.indexOf('{', match.range.first)
             val closeIdx = findMatchingBrace(result, openIdx) ?: continue
             val body = result.substring(openIdx + 1, closeIdx)
-            val organizedBody = organizeDependencyBody(body, sortMode)
+            val organizedBody = organizeDependencyBody(body)
             result.replace(openIdx + 1, closeIdx, organizedBody)
         }
         return result.toString()
@@ -203,7 +202,7 @@ object BuildScriptWriter {
         return content.trimEnd() + "\n\nkotlin {\n    sourceSets {\n        $sourceSet.dependencies {\n            $formattedLine\n        }\n    }\n}\n"
     }
 
-    private fun organizeDependencyBody(body: String, sortMode: SortMode): String {
+    private fun organizeDependencyBody(body: String): String {
         val rawLines = body.lines()
         val indent = detectIndent(rawLines, defaultIndent = "    ")
         val entries = mutableListOf<Pair<List<String>, String>>()
@@ -244,23 +243,13 @@ object BuildScriptWriter {
         )
 
         val out = mutableListOf<String>()
-        if (boms.isNotEmpty()) {
-            if (sortMode == SortMode.GROUPED_ALPHA) out.add("$indent// --- BOMs ---")
-            boms.forEach { (comments, line) ->
-                out.addAll(comments)
-                out.add(line)
-            }
-            if (sortedNonBoms.isNotEmpty()) out.add("")
+        boms.forEach { (comments, line) ->
+            out.addAll(comments)
+            out.add(line)
         }
+        if (boms.isNotEmpty() && sortedNonBoms.isNotEmpty()) out.add("")
 
-        var lastCfg: String? = null
         sortedNonBoms.forEach { (comments, line) ->
-            val cfg = extractConfigName(line.trim())
-            if (sortMode == SortMode.GROUPED_ALPHA && cfg != lastCfg) {
-                if (lastCfg != null) out.add("")
-                out.add("$indent// --- $cfg ---")
-                lastCfg = cfg
-            }
             out.addAll(comments)
             out.add(line)
         }

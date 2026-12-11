@@ -6,7 +6,6 @@ import dev.fandiidnaf.depforge.model.FileChangePreview
 import dev.fandiidnaf.depforge.model.ModuleInfo
 import dev.fandiidnaf.depforge.model.ModuleType
 import dev.fandiidnaf.depforge.model.ProjectSnapshot
-import dev.fandiidnaf.depforge.model.SortMode
 import java.io.File
 
 data class PlannedPluginInsert(
@@ -35,8 +34,7 @@ data class InsertionPlanRequest(
     val plugins: List<PlannedPluginInsert> = emptyList(),
     val dependencies: List<PlannedDependencyInsert> = emptyList(),
     val useVersionCatalog: Boolean = true,
-    val createCatalogIfMissing: Boolean = true,
-    val sortMode: SortMode = SortMode.GROUPED_ALPHA
+    val createCatalogIfMissing: Boolean = true
 )
 
 object InsertionPlanner {
@@ -172,8 +170,7 @@ object InsertionPlanner {
                             alias = alias,
                             groupId = dep.groupId,
                             artifactId = dep.artifactId,
-                            versionRef = vKey,
-                            sortMode = request.sortMode
+                            versionRef = vKey
                         )
                     }
                     expr = "libs.${AliasNormalizer.toGradleAccessor(alias)}"
