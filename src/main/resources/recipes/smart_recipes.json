@@ -1,0 +1,596 @@
+[
+  {
+    "id": "sqldelight",
+    "name": "SQLDelight (KMP & Android)",
+    "category": "DATABASE",
+    "summary": "Type-safe Kotlin Multiplatform & Android SQL library generating Kotlin APIs from SQL statements.",
+    "keywords": ["sqldelight", "sql", "sqlite", "database", "cashapp", "kmp"],
+    "kmpSupported": true,
+    "versionGroupKey": "sqldelight",
+    "docsUrl": "https://sqldelight.github.io/sqldelight/",
+    "plugins": [
+      {
+        "pluginId": "app.cash.sqldelight",
+        "alias": "sqldelight",
+        "applyByDefault": true,
+        "note": "Required for SQLDelight code generation (declare apply false in root + apply in target module)"
+      }
+    ],
+    "artifacts": [
+      {
+        "groupId": "app.cash.sqldelight",
+        "artifactId": "runtime",
+        "alias": "sqldelight-runtime",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Core SQLDelight runtime"
+      },
+      {
+        "groupId": "app.cash.sqldelight",
+        "artifactId": "coroutines-extensions",
+        "alias": "sqldelight-coroutines",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Flow & Coroutines extensions for queries"
+      },
+      {
+        "groupId": "app.cash.sqldelight",
+        "artifactId": "android-driver",
+        "alias": "sqldelight-android-driver",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "androidMain",
+        "requiredByDefault": true,
+        "description": "Android SQLite driver"
+      },
+      {
+        "groupId": "app.cash.sqldelight",
+        "artifactId": "native-driver",
+        "alias": "sqldelight-native-driver",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "iosMain",
+        "requiredByDefault": false,
+        "description": "iOS / Native SQLite driver"
+      },
+      {
+        "groupId": "app.cash.sqldelight",
+        "artifactId": "sqlite-driver",
+        "alias": "sqldelight-sqlite-driver",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "jvmMain",
+        "requiredByDefault": false,
+        "description": "JVM / Desktop SQLite driver"
+      }
+    ]
+  },
+  {
+    "id": "room",
+    "name": "AndroidX Room (Android & KMP)",
+    "category": "DATABASE",
+    "summary": "Jetpack Room persistence library with KSP compiler and KMP bundled SQLite support.",
+    "keywords": ["room", "androidx", "database", "sqlite", "ksp", "kmp"],
+    "kmpSupported": true,
+    "versionGroupKey": "room",
+    "docsUrl": "https://developer.android.com/training/data-storage/room",
+    "plugins": [
+      {
+        "pluginId": "androidx.room",
+        "alias": "androidx-room",
+        "applyByDefault": true
+      },
+      {
+        "pluginId": "com.google.devtools.ksp",
+        "alias": "ksp",
+        "applyByDefault": true,
+        "note": "Required for room-compiler annotation processing"
+      }
+    ],
+    "artifacts": [
+      {
+        "groupId": "androidx.room",
+        "artifactId": "room-runtime",
+        "alias": "androidx-room-runtime",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Room runtime"
+      },
+      {
+        "groupId": "androidx.room",
+        "artifactId": "room-compiler",
+        "alias": "androidx-room-compiler",
+        "defaultConfiguration": "ksp",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Room KSP annotation processor"
+      },
+      {
+        "groupId": "androidx.room",
+        "artifactId": "room-ktx",
+        "alias": "androidx-room-ktx",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "androidMain",
+        "androidOnly": true,
+        "requiredByDefault": false,
+        "description": "Kotlin coroutines & Flow extensions (Android)"
+      },
+      {
+        "groupId": "androidx.sqlite",
+        "artifactId": "sqlite-bundled",
+        "alias": "androidx-sqlite-bundled",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": false,
+        "description": "Bundled SQLite driver for KMP"
+      }
+    ]
+  },
+  {
+    "id": "ktor",
+    "name": "Ktor Client (KMP & Android)",
+    "category": "NETWORKING",
+    "summary": "Asynchronous Kotlin Multiplatform HTTP client with platform engines and content negotiation.",
+    "keywords": ["ktor", "http", "network", "client", "kmp", "serialization"],
+    "kmpSupported": true,
+    "versionGroupKey": "ktor",
+    "docsUrl": "https://ktor.io/docs/client-create-new-application.html",
+    "artifacts": [
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-client-core",
+        "alias": "ktor-client-core",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Ktor core client"
+      },
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-client-content-negotiation",
+        "alias": "ktor-client-content-negotiation",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "JSON/content serialization plugin"
+      },
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-serialization-kotlinx-json",
+        "alias": "ktor-serialization-kotlinx-json",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "kotlinx.serialization JSON support"
+      },
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-client-okhttp",
+        "alias": "ktor-client-okhttp",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "androidMain",
+        "requiredByDefault": true,
+        "description": "Android / JVM OkHttp engine"
+      },
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-client-darwin",
+        "alias": "ktor-client-darwin",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "iosMain",
+        "requiredByDefault": false,
+        "description": "iOS / macOS NSURLSession engine"
+      },
+      {
+        "groupId": "io.ktor",
+        "artifactId": "ktor-client-logging",
+        "alias": "ktor-client-logging",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": false,
+        "description": "HTTP request/response logging"
+      }
+    ]
+  },
+  {
+    "id": "koin",
+    "name": "Koin DI (BOM + KMP & Android)",
+    "category": "DI_ASYNC",
+    "summary": "Pragmatic Kotlin & KMP dependency injection managed via Koin BOM.",
+    "keywords": ["koin", "di", "dependency injection", "bom", "kmp", "compose"],
+    "kmpSupported": true,
+    "versionGroupKey": "koin",
+    "docsUrl": "https://insert-koin.io/docs/quickstart/kmp",
+    "artifacts": [
+      {
+        "groupId": "io.insert-koin",
+        "artifactId": "koin-bom",
+        "alias": "koin-bom",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "isBom": true,
+        "requiredByDefault": true,
+        "description": "Koin Bill of Materials"
+      },
+      {
+        "groupId": "io.insert-koin",
+        "artifactId": "koin-core",
+        "alias": "koin-core",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "Koin core DI container"
+      },
+      {
+        "groupId": "io.insert-koin",
+        "artifactId": "koin-android",
+        "alias": "koin-android",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "androidMain",
+        "androidOnly": true,
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Koin Android integration"
+      },
+      {
+        "groupId": "io.insert-koin",
+        "artifactId": "koin-compose",
+        "alias": "koin-compose",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Compose Multiplatform Koin integration"
+      },
+      {
+        "groupId": "io.insert-koin",
+        "artifactId": "koin-compose-viewmodel",
+        "alias": "koin-compose-viewmodel",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Compose ViewModel support"
+      }
+    ]
+  },
+  {
+    "id": "hilt",
+    "name": "Dagger Hilt (Android)",
+    "category": "DI_ASYNC",
+    "summary": "Jetpack standard dependency injection for Android built on Dagger with KSP support.",
+    "keywords": ["hilt", "dagger", "di", "android", "ksp"],
+    "kmpSupported": false,
+    "versionGroupKey": "hilt",
+    "docsUrl": "https://developer.android.com/training/dependency-injection/hilt-android",
+    "plugins": [
+      {
+        "pluginId": "com.google.dagger.hilt.android",
+        "alias": "hilt-android",
+        "applyByDefault": true
+      },
+      {
+        "pluginId": "com.google.devtools.ksp",
+        "alias": "ksp",
+        "applyByDefault": true
+      }
+    ],
+    "artifacts": [
+      {
+        "groupId": "com.google.dagger",
+        "artifactId": "hilt-android",
+        "alias": "hilt-android",
+        "defaultConfiguration": "implementation",
+        "androidOnly": true,
+        "requiredByDefault": true,
+        "description": "Hilt Android runtime"
+      },
+      {
+        "groupId": "com.google.dagger",
+        "artifactId": "hilt-android-compiler",
+        "alias": "hilt-compiler",
+        "defaultConfiguration": "ksp",
+        "androidOnly": true,
+        "requiredByDefault": true,
+        "description": "Hilt KSP compiler"
+      }
+    ]
+  },
+  {
+    "id": "compose-bom",
+    "name": "Jetpack Compose BOM",
+    "category": "COMPOSE",
+    "summary": "Official Jetpack Compose Bill of Materials with Material 3, UI, and tooling.",
+    "keywords": ["compose", "bom", "material3", "ui", "jetpack"],
+    "kmpSupported": false,
+    "versionGroupKey": "composeBom",
+    "docsUrl": "https://developer.android.com/develop/ui/compose/bom",
+    "artifacts": [
+      {
+        "groupId": "androidx.compose",
+        "artifactId": "compose-bom",
+        "alias": "androidx-compose-bom",
+        "defaultConfiguration": "implementation",
+        "isBom": true,
+        "requiredByDefault": true,
+        "description": "Jetpack Compose BOM"
+      },
+      {
+        "groupId": "androidx.compose.ui",
+        "artifactId": "ui",
+        "alias": "androidx-compose-ui",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "Compose UI core"
+      },
+      {
+        "groupId": "androidx.compose.material3",
+        "artifactId": "material3",
+        "alias": "androidx-compose-material3",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "Material Design 3 components"
+      },
+      {
+        "groupId": "androidx.compose.ui",
+        "artifactId": "ui-tooling-preview",
+        "alias": "androidx-compose-ui-tooling-preview",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "Android Studio preview annotations"
+      },
+      {
+        "groupId": "androidx.compose.ui",
+        "artifactId": "ui-tooling",
+        "alias": "androidx-compose-ui-tooling",
+        "defaultConfiguration": "debugImplementation",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Compose inspector & preview tooling"
+      }
+    ]
+  },
+  {
+    "id": "firebase-bom",
+    "name": "Firebase Android BOM",
+    "category": "FIREBASE_GOOGLE",
+    "summary": "Firebase Bill of Materials for Analytics, Auth, Firestore, Crashlytics, and Messaging.",
+    "keywords": ["firebase", "bom", "analytics", "auth", "firestore", "crashlytics", "fcm"],
+    "kmpSupported": false,
+    "versionGroupKey": "firebaseBom",
+    "docsUrl": "https://firebase.google.com/docs/android/setup",
+    "artifacts": [
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-bom",
+        "alias": "firebase-bom",
+        "defaultConfiguration": "implementation",
+        "isBom": true,
+        "requiredByDefault": true,
+        "description": "Firebase Bill of Materials"
+      },
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-analytics",
+        "alias": "firebase-analytics",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "Google Analytics for Firebase"
+      },
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-auth",
+        "alias": "firebase-auth",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Firebase Authentication"
+      },
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-firestore",
+        "alias": "firebase-firestore",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Cloud Firestore"
+      },
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-crashlytics",
+        "alias": "firebase-crashlytics",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Firebase Crashlytics"
+      },
+      {
+        "groupId": "com.google.firebase",
+        "artifactId": "firebase-messaging",
+        "alias": "firebase-messaging",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": false,
+        "description": "Firebase Cloud Messaging (FCM)"
+      }
+    ]
+  },
+  {
+    "id": "okhttp-bom",
+    "name": "OkHttp BOM",
+    "category": "NETWORKING",
+    "summary": "Square OkHttp client and logging interceptor managed via OkHttp BOM.",
+    "keywords": ["okhttp", "bom", "http", "square", "logging", "network"],
+    "kmpSupported": false,
+    "versionGroupKey": "okhttpBom",
+    "docsUrl": "https://square.github.io/okhttp/",
+    "artifacts": [
+      {
+        "groupId": "com.squareup.okhttp3",
+        "artifactId": "okhttp-bom",
+        "alias": "okhttp-bom",
+        "defaultConfiguration": "implementation",
+        "isBom": true,
+        "requiredByDefault": true,
+        "description": "OkHttp Bill of Materials"
+      },
+      {
+        "groupId": "com.squareup.okhttp3",
+        "artifactId": "okhttp",
+        "alias": "okhttp",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "OkHttp HTTP/2 client"
+      },
+      {
+        "groupId": "com.squareup.okhttp3",
+        "artifactId": "logging-interceptor",
+        "alias": "okhttp-logging",
+        "defaultConfiguration": "implementation",
+        "isBomMember": true,
+        "requiredByDefault": true,
+        "description": "HTTP request/response logging interceptor"
+      }
+    ]
+  },
+  {
+    "id": "retrofit",
+    "name": "Retrofit",
+    "category": "NETWORKING",
+    "summary": "Type-safe HTTP client for Android and Java with Kotlinx Serialization or Gson converters.",
+    "keywords": ["retrofit", "square", "rest", "api", "network"],
+    "kmpSupported": false,
+    "versionGroupKey": "retrofit",
+    "docsUrl": "https://square.github.io/retrofit/",
+    "artifacts": [
+      {
+        "groupId": "com.squareup.retrofit2",
+        "artifactId": "retrofit",
+        "alias": "retrofit",
+        "defaultConfiguration": "implementation",
+        "requiredByDefault": true,
+        "description": "Retrofit core"
+      },
+      {
+        "groupId": "com.squareup.retrofit2",
+        "artifactId": "converter-kotlinx-serialization",
+        "alias": "retrofit-converter-kotlinx-serialization",
+        "defaultConfiguration": "implementation",
+        "requiredByDefault": true,
+        "description": "Official kotlinx.serialization converter"
+      },
+      {
+        "groupId": "com.squareup.retrofit2",
+        "artifactId": "converter-gson",
+        "alias": "retrofit-converter-gson",
+        "defaultConfiguration": "implementation",
+        "requiredByDefault": false,
+        "description": "Gson JSON converter"
+      }
+    ]
+  },
+  {
+    "id": "coil3",
+    "name": "Coil 3 (KMP & Compose)",
+    "category": "IMAGES_MEDIA",
+    "summary": "Kotlin-first image loading for Compose Multiplatform and Android.",
+    "keywords": ["coil", "image", "compose", "kmp", "ktor"],
+    "kmpSupported": true,
+    "versionGroupKey": "coil",
+    "docsUrl": "https://coil-kt.github.io/coil/",
+    "artifacts": [
+      {
+        "groupId": "io.coil-kt.coil3",
+        "artifactId": "coil-compose",
+        "alias": "coil-compose",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Coil 3 Compose integration"
+      },
+      {
+        "groupId": "io.coil-kt.coil3",
+        "artifactId": "coil-network-ktor3",
+        "alias": "coil-network-ktor3",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Ktor 3 network fetcher for KMP"
+      }
+    ]
+  },
+  {
+    "id": "kotlinx-serialization",
+    "name": "Kotlinx Serialization",
+    "category": "KOTLIN_CORE",
+    "summary": "Multiplatform Kotlin reflectionless JSON/Protobuf serialization plugin and runtime.",
+    "keywords": ["serialization", "kotlinx", "json", "kmp", "plugin"],
+    "kmpSupported": true,
+    "versionGroupKey": "kotlinxSerialization",
+    "docsUrl": "https://kotlinlang.org/docs/serialization.html",
+    "plugins": [
+      {
+        "pluginId": "org.jetbrains.kotlin.plugin.serialization",
+        "alias": "kotlin-serialization",
+        "applyByDefault": true
+      }
+    ],
+    "artifacts": [
+      {
+        "groupId": "org.jetbrains.kotlinx",
+        "artifactId": "kotlinx-serialization-json",
+        "alias": "kotlinx-serialization-json",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Kotlinx JSON serialization runtime"
+      }
+    ]
+  },
+  {
+    "id": "kotlinx-coroutines",
+    "name": "Kotlinx Coroutines",
+    "category": "KOTLIN_CORE",
+    "summary": "Structured concurrency & Flow for Kotlin Multiplatform, Android, and testing.",
+    "keywords": ["coroutines", "flow", "async", "kotlinx", "kmp"],
+    "kmpSupported": true,
+    "versionGroupKey": "kotlinxCoroutines",
+    "docsUrl": "https://kotlinlang.org/docs/coroutines-guide.html",
+    "artifacts": [
+      {
+        "groupId": "org.jetbrains.kotlinx",
+        "artifactId": "kotlinx-coroutines-core",
+        "alias": "kotlinx-coroutines-core",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "commonMain",
+        "requiredByDefault": true,
+        "description": "Core coroutines & Flow"
+      },
+      {
+        "groupId": "org.jetbrains.kotlinx",
+        "artifactId": "kotlinx-coroutines-android",
+        "alias": "kotlinx-coroutines-android",
+        "defaultConfiguration": "implementation",
+        "kmpSourceSet": "androidMain",
+        "androidOnly": true,
+        "requiredByDefault": false,
+        "description": "Android Main dispatcher"
+      },
+      {
+        "groupId": "org.jetbrains.kotlinx",
+        "artifactId": "kotlinx-coroutines-test",
+        "alias": "kotlinx-coroutines-test",
+        "defaultConfiguration": "testImplementation",
+        "kmpSourceSet": "commonTest",
+        "requiredByDefault": false,
+        "description": "Coroutines test utilities"
+      }
+    ]
+  }
+]
