@@ -5,7 +5,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.DocumentAdapter
-import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBLabel
@@ -20,10 +19,10 @@ import dev.fandiidnaf.depforge.tree.DependencyTreeNode
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.io.File
+import javax.swing.BoxLayout
 import javax.swing.DefaultComboBoxModel
 import javax.swing.JButton
 import javax.swing.JComboBox
-import javax.swing.JEditorPane
 import javax.swing.JPanel
 import javax.swing.JTree
 import javax.swing.SwingUtilities
@@ -34,46 +33,46 @@ import javax.swing.tree.DefaultTreeModel
 class DependencyTreePanel(
     private val project: Project,
     private val service: DepForgeProjectService
-) : JPanel(BorderLayout(8, 8)) {
+) : JPanel(BorderLayout(6, 6)) {
 
-    private val refreshInstantButton = JButton("Refresh", AllIcons.Actions.Refresh)
+    private val refreshInstantButton = JButton(AllIcons.Actions.Refresh).apply {
+        toolTipText = "Refresh instant project tree"
+    }
     private val moduleCombo = JComboBox<String>()
-    private val configField = JBTextField(14).apply {
-        emptyText.text = "configuration (optional)"
+    private val configField = JBTextField(12).apply {
+        emptyText.text = "config (optional)"
     }
-    private val resolveGradleButton = JButton("Resolve Full Transitive (Gradle)", AllIcons.Actions.Execute)
+    private val resolveGradleButton = JButton("Resolve Transitive")
     private val treeFilterField = SearchTextField().apply {
-        textEditor.emptyText.text = "Filter tree nodes..."
+        textEditor.emptyText.text = "Filter tree..."
     }
-    private val kpiBar = JPanel(FlowLayout(FlowLayout.LEFT, 5, 0)).apply { isOpaque = false }
+    private val statusLabel = JBLabel("").apply {
+        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        font = font.deriveFont((font.size2D - 1f).coerceAtLeast(11f))
+    }
 
     private val tree = Tree(DefaultMutableTreeNode("Loading..."))
-    private val inspectorPane = JEditorPane(
-        "text/html",
-        "<html><body style='font-family:sans-serif;padding:10px;color:gray;'>Click any node in the graph to inspect coordinate, version, conflicts, and cross-module usage.</body></html>"
-    ).apply {
-        isEditable = false
-        putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
-    }
-
     private var currentSnapshot: ProjectSnapshot = service.getSnapshot()
     private var currentRootNode: DependencyTreeNode? = null
 
     init {
         border = JBUI.Borders.empty(8)
 
-        val topPanel = JPanel(BorderLayout(6, 4))
-        val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2))
-        toolbar.add(refreshInstantButton)
-        toolbar.add(JBLabel("Module:"))
-        toolbar.add(moduleCombo)
-        toolbar.add(configField)
-        toolbar.add(resolveGradleButton)
-        toolbar.add(kpiBar)
+        val north = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        val row1 = JPanel(FlowLayout(FlowLayout.LEFT, 4, 2)).apply { isOpaque = false }
+        row1.add(refreshInstantButton)
+        row1.add(moduleCombo)
+        row1.add(configField)
+        row1.add(resolveGradleButton)
+        north.add(row1)
+        north.add(treeFilterField)
 
-        topPanel.add(toolbar, BorderLayout.NORTH)
-        topPanel.add(treeFilterField, BorderLayout.SOUTH)
-        add(topPanel, BorderLayout.NORTH)
+        val statusWrap = JPanel(FlowLayout(FlowLayout.LEFT, 0, 4)).apply {
+            isOpaque = false
+            add(statusLabel)
+        }
+        north.add(statusWrap)
+        add(north, BorderLayout.NORTH)
 
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(
@@ -96,29 +95,20 @@ class DependencyTreePanel(
                         }
                         append(userObj.label, attrs)
                         if (!userObj.scopeOrConfig.isNullOrBlank() && userObj.children.isNotEmpty()) {
-                            append("  (${userObj.scopeOrConfig})", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                            append(" (${userObj.scopeOrConfig})", SimpleTextAttributes.GRAYED_ATTRIBUTES)
                         }
                     }
                     else -> append(userObj?.toString().orEmpty(), SimpleTextAttributes.REGULAR_ATTRIBUTES)
                 }
             }
         }
-
-        val splitter = JBSplitter(false, 0.64f).apply {
-            firstComponent = JBScrollPane(tree)
-            secondComponent = JBScrollPane(inspectorPane)
-        }
-        add(splitter, BorderLayout.CENTER)
+        add(JBScrollPane(tree), BorderLayout.CENTER)
 
         refreshInstantButton.addActionListener { refreshInstantTree() }
         resolveGradleButton.addActionListener { resolveFullTransitive() }
         treeFilterField.addDocumentListener(object : DocumentAdapter() {
             override fun textChanged(e: DocumentEvent) = applyTreeFilter()
         })
-        tree.addTreeSelectionListener {
-            val node = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? DependencyTreeNode
-            renderNodeInspector(node)
-        }
 
         refreshInstantTree()
     }
@@ -130,7 +120,8 @@ class DependencyTreePanel(
 
         currentRootNode = service.treeService.buildInstantProjectTree(currentSnapshot)
         applyTreeFilter()
-        updateKpiPills(currentRootNode)
+        val conflicts = countConflicts(currentRootNode)
+        statusLabel.text = "${currentSnapshot.modules.size} modules · $conflicts conflict(s)"
     }
 
     private fun resolveFullTransitive() {
@@ -140,18 +131,20 @@ class DependencyTreePanel(
 
         resolveGradleButton.isEnabled = false
         resolveGradleButton.text = "Resolving..."
+        statusLabel.text = "Running Gradle dependencies for $mod..."
 
         ApplicationManager.getApplication().executeOnPooledThread {
             val result = service.treeService.resolveFullGradleTree(File(basePath), mod, cfg)
             SwingUtilities.invokeLater {
                 resolveGradleButton.isEnabled = true
-                resolveGradleButton.text = "Resolve Full Transitive (Gradle)"
+                resolveGradleButton.text = "Resolve Transitive"
                 result.onSuccess { rootNode ->
                     currentRootNode = rootNode
                     applyTreeFilter()
-                    updateKpiPills(rootNode)
+                    val conflicts = countConflicts(rootNode)
+                    statusLabel.text = "Full Gradle graph for $mod · $conflicts conflict(s)"
                 }.onFailure { err ->
-                    inspectorPane.text = "<html><body style='font-family:sans-serif;padding:10px;color:#DC2626;'><b>Gradle Resolution Error:</b><br/><pre>${err.message}</pre></body></html>"
+                    statusLabel.text = "Gradle error: ${err.message}"
                 }
             }
         }
@@ -174,64 +167,13 @@ class DependencyTreePanel(
         return node.copy(children = matchedChildren.toMutableList())
     }
 
-    private fun updateKpiPills(rootNode: DependencyTreeNode?) {
-        kpiBar.removeAll()
-        val stats = collectStats(rootNode)
-        kpiBar.add(PillBadge("Modules ${currentSnapshot.modules.size}", DepForgeColors.recipeBg, DepForgeColors.recipeFg))
-        kpiBar.add(PillBadge("Nodes ${stats.first}", DepForgeColors.neutralBg, DepForgeColors.neutralFg))
-        if (stats.second > 0) {
-            kpiBar.add(PillBadge("Conflicts ${stats.second}", DepForgeColors.warningBg, DepForgeColors.warningFg))
-        } else {
-            kpiBar.add(PillBadge("0 Conflicts", DepForgeColors.googleBg, DepForgeColors.googleFg))
-        }
-        kpiBar.revalidate()
-        kpiBar.repaint()
-    }
-
-    private fun collectStats(node: DependencyTreeNode?): Pair<Int, Int> {
-        if (node == null) return 0 to 0
-        var count = 1
-        var conflicts = if (node.hasConflict) 1 else 0
-        for (child in node.children) {
-            val (c, f) = collectStats(child)
-            count += c
-            conflicts += f
-        }
-        return count to conflicts
-    }
-
-    private fun renderNodeInspector(node: DependencyTreeNode?) {
-        if (node == null) return
-        val coord = node.coordinate
-        val crossModules = if (coord != null) {
-            currentSnapshot.modules.filter { mod ->
-                mod.declaredDependencies.any { "${it.groupId}:${it.artifactId}" == coord }
-            }.map { it.gradlePath }
-        } else emptyList()
-
-        inspectorPane.text = buildString {
-            append("<html><body style='font-family:sans-serif;padding:10px;'>")
-            append("<h3>${node.label}</h3>")
-            coord?.let { append("<p><b>Coordinate:</b> <code>$it</code></p>") }
-            node.requestedVersion?.let { append("<p><b>Requested Version:</b> $it</p>") }
-            node.resolvedVersion?.let { append("<p><b>Resolved Version:</b> $it</p>") }
-            node.scopeOrConfig?.let { append("<p><b>Scope / Config:</b> $it</p>") }
-            if (node.hasConflict) {
-                append("<p style='color:#DC2626;'><b>Conflict Detected:</b> Version mismatch resolved or differs across modules.</p>")
-            }
-            if (node.isRepeated) {
-                append("<p style='color:gray;'><i>Repeated subtree (*) already expanded elsewhere in the graph.</i></p>")
-            }
-            if (crossModules.isNotEmpty()) {
-                append("<p><b>Used in Project Modules:</b><br/>${crossModules.joinToString("<br/>") { "• <code>$it</code>" }}</p>")
-            }
-            append("</body></html>")
-        }
-        inspectorPane.caretPosition = 0
+    private fun countConflicts(node: DependencyTreeNode?): Int {
+        if (node == null) return 0
+        return (if (node.hasConflict) 1 else 0) + node.children.sumOf { countConflicts(it) }
     }
 
     private fun expandTopLevels() {
-        for (i in 0 until minOf(tree.rowCount, 18)) {
+        for (i in 0 until minOf(tree.rowCount, 14)) {
             tree.expandRow(i)
         }
     }

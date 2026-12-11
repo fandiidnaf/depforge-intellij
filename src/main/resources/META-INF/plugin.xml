@@ -31,7 +31,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow
                 id="DepForge"
-                anchor="bottom"
+                anchor="right"
                 secondary="false"
                 factoryClass="dev.fandiidnaf.depforge.ui.DepForgeToolWindowFactory"
                 icon="/icons/depforge.svg"/>

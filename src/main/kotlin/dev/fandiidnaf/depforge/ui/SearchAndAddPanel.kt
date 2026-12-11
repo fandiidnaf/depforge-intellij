@@ -5,9 +5,11 @@ import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.ui.ColoredListCellRenderer
+import com.intellij.ui.JBColor
 import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
@@ -15,6 +17,7 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import dev.fandiidnaf.depforge.bom.BomMember
 import dev.fandiidnaf.depforge.bom.BomService
 import dev.fandiidnaf.depforge.compat.CompatibilityEngine
@@ -24,11 +27,9 @@ import dev.fandiidnaf.depforge.model.ArtifactKind
 import dev.fandiidnaf.depforge.model.ModuleInfo
 import dev.fandiidnaf.depforge.model.ModuleType
 import dev.fandiidnaf.depforge.model.ProjectSnapshot
-import dev.fandiidnaf.depforge.model.RepoSource
+import dev.fandiidnaf.depforge.model.SortMode
 import dev.fandiidnaf.depforge.recipes.RecipeArtifact
 import dev.fandiidnaf.depforge.recipes.RecipePlugin
-import dev.fandiidnaf.depforge.recipes.SmartRecipe
-import dev.fandiidnaf.depforge.recipes.SmartRecipeCatalog
 import dev.fandiidnaf.depforge.repo.ResolvedRecipeMatch
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
 import dev.fandiidnaf.depforge.settings.DepForgeSettings
@@ -39,17 +40,13 @@ import dev.fandiidnaf.depforge.writer.PlannedDependencyInsert
 import dev.fandiidnaf.depforge.writer.PlannedPluginInsert
 import java.awt.BorderLayout
 import java.awt.CardLayout
-import java.awt.Color
-import java.awt.Component
-import java.awt.Cursor
 import java.awt.FlowLayout
 import java.awt.Font
-import java.awt.GridLayout
+import java.awt.GridBagConstraints
+import java.awt.GridBagLayout
+import java.awt.Insets
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
-import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.DefaultComboBoxModel
@@ -59,21 +56,18 @@ import javax.swing.JComboBox
 import javax.swing.JEditorPane
 import javax.swing.JList
 import javax.swing.JPanel
-import javax.swing.ListCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
 import javax.swing.event.HyperlinkEvent
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
-private enum class SearchFilter(val label: String) {
+private enum class SearchScope(val label: String) {
     ALL("All"),
     RECIPES("Recipes"),
-    MAVEN_CENTRAL("Maven Central"),
-    GOOGLE("Google Maven"),
+    LIBRARIES("Libraries"),
     PLUGINS("Plugins"),
-    BOMS("BOMs"),
-    JITPACK("JitPack")
+    BOMS("BOMs")
 }
 
 private sealed class SearchListItem {
@@ -85,60 +79,58 @@ class SearchAndAddPanel(
     private val project: Project,
     private val service: DepForgeProjectService,
     private val onAfterApplied: () -> Unit
-) : JPanel(BorderLayout(8, 8)) {
+) : JPanel(BorderLayout(6, 6)) {
 
     private val searchField = SearchTextField().apply {
-        textEditor.emptyText.text = "Search Maven Central, Google Maven, Gradle Plugins, JitPack, or group:artifact..."
+        textEditor.emptyText.text = "Search dependency, plugin, or group:artifact"
     }
-    private val searchButton = JButton("Search", AllIcons.Actions.Search)
+    private val searchButton = JButton("Search")
+    private val scopeCombo = JComboBox(SearchScope.entries.toTypedArray()).apply {
+        renderer = object : ColoredListCellRenderer<SearchScope>() {
+            override fun customizeCellRenderer(list: JList<out SearchScope>, value: SearchScope?, index: Int, selected: Boolean, hasFocus: Boolean) {
+                if (value != null) append(value.label)
+            }
+        }
+    }
     private val preReleaseCheckbox = JBCheckBox("Pre-releases", DepForgeSettings.getInstance().state.includePreReleasesByDefault)
     private val refreshProjectButton = JButton(AllIcons.Actions.Refresh).apply {
-        toolTipText = "Refresh detected modules, catalog, and project versions"
+        toolTipText = "Refresh project modules and version catalog"
     }
 
-    private val constraintsBar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
+    private val constraintsLabel = JBLabel("").apply {
+        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        font = font.deriveFont((font.size2D - 1f).coerceAtLeast(11f))
+    }
+
     private val moduleCombo = JComboBox<ModuleInfo>()
     private val sourceSetCombo = JComboBox<String>()
     private val configCombo = JComboBox(
         arrayOf("implementation", "api", "ksp", "kapt", "compileOnly", "runtimeOnly", "testImplementation", "androidTestImplementation", "debugImplementation")
     )
-    private val useCatalogCheckbox = JBCheckBox("TOML Catalog", true)
+    private val useCatalogCheckbox = JBCheckBox("Use libs.versions.toml", true)
 
-    private var activeFilter: SearchFilter = SearchFilter.ALL
-    private val filterBar = FilterChipBar(
-        SearchFilter.entries.map { it to it.label },
-        SearchFilter.ALL
-    ) { filter ->
-        activeFilter = filter
-        applyFilterToResults()
-    }
-
-    private val leftCardLayout = CardLayout()
-    private val leftCardPanel = JPanel(leftCardLayout)
+    private val listCardLayout = CardLayout()
+    private val listCardPanel = JPanel(listCardLayout)
     private val allSearchItems = mutableListOf<SearchListItem>()
     private val resultsModel = DefaultListModel<SearchListItem>()
     private val resultsList = JBList(resultsModel)
-    private val backToQuickStartBtn = JButton("Quick-Start Recipes", AllIcons.Actions.Back)
 
-    private val detailTitleLabel = JBLabel("Select a recipe, library, BOM, or plugin").apply {
-        font = font.deriveFont(Font.BOLD, font.size2D + 1.5f)
+    private val detailTitleLabel = JBLabel("No selection").apply {
+        font = font.deriveFont(Font.BOLD)
     }
     private val versionCombo = JComboBox<String>()
-    private val compatBadge = PillBadge("Ready")
+    private val compatLabel = JBLabel("").apply {
+        font = font.deriveFont((font.size2D - 1f).coerceAtLeast(11f))
+    }
     private val declareInRootCheckbox = JBCheckBox("Declare in root (apply false)", DepForgeSettings.getInstance().state.declarePluginsInRootByDefault)
     private val applyInModuleCheckbox = JBCheckBox("Apply in target module", DepForgeSettings.getInstance().state.applyPluginsInModuleByDefault)
-    private val pluginPolicyRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { isOpaque = false }
+    private val pluginPolicyRow = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
 
-    private val optionsCheckboxesPanel = JPanel().apply {
+    private val optionsPanel = JPanel().apply {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         border = JBUI.Borders.empty(6)
     }
-
-    private val liveCodePane = JEditorPane("text/html", DiffHtmlRenderer.renderMultiFilePreview(emptyList())).apply {
-        isEditable = false
-        putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
-    }
-    private val docsPane = JEditorPane("text/html", "<html><body style='font-family:sans-serif;padding:10px;color:gray;'>Select an artifact to inspect POM metadata, KMP targets, and GitHub README.</body></html>").apply {
+    private val docsPane = JEditorPane("text/html", "").apply {
         isEditable = false
         putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
         addHyperlinkListener { e ->
@@ -148,12 +140,7 @@ class SearchAndAddPanel(
         }
     }
     private val preInstallTree = Tree(DefaultMutableTreeNode("Select an artifact to inspect transitive dependencies"))
-
-    private val forgeQueue = ForgeQueueModel()
-    private val stageQueueButton = JButton("+ Stage to Queue").apply { isEnabled = false }
-    private val applyQueueButton = JButton("Apply Queue (0)").apply { isVisible = false }
-    private val clearQueueButton = JButton("Clear").apply { isVisible = false }
-    private val applyNowButton = JButton("Preview & Apply").apply { isEnabled = false }
+    private val addButton = JButton("Preview & Add").apply { isEnabled = false }
 
     private var snapshot: ProjectSnapshot = service.getSnapshot()
     private var selectedItem: SearchListItem? = null
@@ -169,160 +156,141 @@ class SearchAndAddPanel(
     }
 
     private fun buildLayout() {
-        // Top Header Strip
-        val header = JPanel().apply {
+        val north = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            border = JBUI.Borders.emptyBottom(6)
         }
 
+        // Row 1: Search input + primary Search button
         val searchRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false }
         searchRow.add(searchField, BorderLayout.CENTER)
-        val searchRight = JPanel(FlowLayout(FlowLayout.RIGHT, 4, 0)).apply { isOpaque = false }
-        searchRight.add(searchButton)
-        searchRight.add(preReleaseCheckbox)
-        searchRight.add(refreshProjectButton)
-        searchRight.add(constraintsBar)
-        searchRow.add(searchRight, BorderLayout.EAST)
-        header.add(searchRow)
+        searchRow.add(searchButton, BorderLayout.EAST)
+        north.add(searchRow)
 
-        val secondRow = JPanel(BorderLayout(8, 0)).apply {
+        // Row 2: Scope, pre-releases, refresh
+        val controlsRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 4)).apply { isOpaque = false }
+        controlsRow.add(JBLabel("Scope:"))
+        controlsRow.add(scopeCombo)
+        controlsRow.add(preReleaseCheckbox)
+        controlsRow.add(refreshProjectButton)
+        north.add(controlsRow)
+
+        // Row 3: Compact target matrix (works cleanly in narrow right sidebar)
+        val targetPanel = JPanel(GridBagLayout()).apply {
             isOpaque = false
-            border = JBUI.Borders.emptyTop(4)
+            border = JBUI.Borders.empty(2, 0, 4, 0)
         }
-        secondRow.add(filterBar, BorderLayout.CENTER)
-
-        val targetBar = JPanel(FlowLayout(FlowLayout.RIGHT, 5, 0)).apply { isOpaque = false }
-        targetBar.add(JBLabel("Module:"))
+        val gbc = GridBagConstraints().apply {
+            insets = Insets(2, 2, 2, 4)
+            fill = GridBagConstraints.HORIZONTAL
+            anchor = GridBagConstraints.WEST
+        }
         moduleCombo.renderer = object : ColoredListCellRenderer<ModuleInfo>() {
             override fun customizeCellRenderer(list: JList<out ModuleInfo>, value: ModuleInfo?, index: Int, selected: Boolean, hasFocus: Boolean) {
                 if (value == null) return
                 append(value.gradlePath, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
-                append("  [${value.type.badge}]", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                append(" (${value.type.badge})", SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
-        targetBar.add(moduleCombo)
-        targetBar.add(JBLabel("Source Set:"))
-        targetBar.add(sourceSetCombo)
-        targetBar.add(JBLabel("Config:"))
-        targetBar.add(configCombo)
-        targetBar.add(useCatalogCheckbox)
-        secondRow.add(targetBar, BorderLayout.EAST)
-        header.add(secondRow)
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.0
+        targetPanel.add(JBLabel("Module:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        targetPanel.add(moduleCombo, gbc)
+        gbc.gridx = 2; gbc.weightx = 0.0
+        targetPanel.add(JBLabel("Config:"), gbc)
+        gbc.gridx = 3; gbc.weightx = 0.6
+        targetPanel.add(configCombo, gbc)
 
-        add(header, BorderLayout.NORTH)
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0.0
+        targetPanel.add(JBLabel("Source Set:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        targetPanel.add(sourceSetCombo, gbc)
+        gbc.gridx = 2; gbc.gridwidth = 2; gbc.weightx = 0.6
+        targetPanel.add(useCatalogCheckbox, gbc)
+        north.add(targetPanel)
 
-        // Left Zone: Quick-Start Cards OR Search Result Cards
-        val quickStartPanel = buildQuickStartPanel()
-        resultsList.selectionMode = ListSelectionModel.SINGLE_SELECTION
-        resultsList.cellRenderer = RichSearchCellRenderer()
-
-        val resultsWrapper = JPanel(BorderLayout(0, 4))
-        val resultsTopBar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
-        resultsTopBar.add(backToQuickStartBtn)
-        resultsWrapper.add(resultsTopBar, BorderLayout.NORTH)
-        resultsWrapper.add(JBScrollPane(resultsList), BorderLayout.CENTER)
-
-        leftCardPanel.add(quickStartPanel, "EMPTY")
-        leftCardPanel.add(resultsWrapper, "RESULTS")
-        leftCardLayout.show(leftCardPanel, "EMPTY")
-
-        // Center Zone: Inspector + Options + Forge Queue
-        val centerPanel = JPanel(BorderLayout(6, 6)).apply {
-            border = JBUI.Borders.empty(0, 4)
+        val constraintsWrap = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            isOpaque = false
+            border = JBUI.Borders.emptyBottom(4)
+            add(constraintsLabel)
         }
-        val centerTop = JPanel().apply {
+        north.add(constraintsWrap)
+        add(north, BorderLayout.NORTH)
+
+        // Vertical splitter: Top = results/empty state, Bottom = selected options & docs/tree
+        val emptyState = buildEmptyState()
+        resultsList.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        resultsList.cellRenderer = CleanResultCellRenderer()
+
+        listCardPanel.add(emptyState, "EMPTY")
+        listCardPanel.add(JBScrollPane(resultsList), "RESULTS")
+        listCardLayout.show(listCardPanel, "EMPTY")
+
+        val detailPanel = JPanel(BorderLayout(4, 4)).apply {
+            border = JBUI.Borders.emptyTop(4)
+        }
+        val detailHeader = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
         }
         val titleRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply { isOpaque = false }
         titleRow.add(detailTitleLabel)
-        titleRow.add(JBLabel("Version:"))
         titleRow.add(versionCombo)
-        titleRow.add(compatBadge)
-        centerTop.add(titleRow)
+        titleRow.add(compatLabel)
+        detailHeader.add(titleRow)
 
         pluginPolicyRow.add(declareInRootCheckbox)
         pluginPolicyRow.add(applyInModuleCheckbox)
         pluginPolicyRow.isVisible = false
-        centerTop.add(pluginPolicyRow)
-        centerPanel.add(centerTop, BorderLayout.NORTH)
-        centerPanel.add(JBScrollPane(optionsCheckboxesPanel), BorderLayout.CENTER)
+        detailHeader.add(pluginPolicyRow)
+        detailPanel.add(detailHeader, BorderLayout.NORTH)
 
-        val queueFooter = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 4)).apply {
-            border = BorderFactory.createMatteBorder(1, 0, 0, 0, DepForgeColors.cardBorder)
-        }
-        queueFooter.add(clearQueueButton)
-        queueFooter.add(applyQueueButton)
-        queueFooter.add(stageQueueButton)
-        queueFooter.add(applyNowButton)
-        centerPanel.add(queueFooter, BorderLayout.SOUTH)
+        val detailTabs = JBTabbedPane()
+        detailTabs.addTab("Options", JBScrollPane(optionsPanel))
+        detailTabs.addTab("Docs", JBScrollPane(docsPane))
+        detailTabs.addTab("Tree", JBScrollPane(preInstallTree))
+        detailPanel.add(detailTabs, BorderLayout.CENTER)
 
-        // Right Zone: Live Code Preview / Docs & Links / Transitive Tree
-        val rightTabs = JBTabbedPane()
-        rightTabs.addTab("Live Code Preview", JBScrollPane(liveCodePane))
-        rightTabs.addTab("Docs & Links", JBScrollPane(docsPane))
-        rightTabs.addTab("Transitive Tree", JBScrollPane(preInstallTree))
+        val splitter = JBSplitter(true, 0.44f).apply {
+            firstComponent = listCardPanel
+            secondComponent = detailPanel
+        }
+        add(splitter, BorderLayout.CENTER)
 
-        // 3-Zone Splitter
-        val centerRightSplitter = JBSplitter(false, 0.50f).apply {
-            firstComponent = centerPanel
-            secondComponent = rightTabs
-        }
-        val mainSplitter = JBSplitter(false, 0.32f).apply {
-            firstComponent = leftCardPanel
-            secondComponent = centerRightSplitter
-        }
-        add(mainSplitter, BorderLayout.CENTER)
+        val footer = JPanel(FlowLayout(FlowLayout.RIGHT, 0, 2)).apply { isOpaque = false }
+        footer.add(addButton)
+        add(footer, BorderLayout.SOUTH)
     }
 
-    private fun buildQuickStartPanel(): JPanel {
-        val container = JPanel(BorderLayout(0, 6))
-        val intro = JBLabel("Quick-Start Ecosystems (click to load live versions):").apply {
+    private fun buildEmptyState(): JPanel {
+        val panel = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            border = JBUI.Borders.empty(16, 10)
+        }
+        val title = JBLabel("Search across public & project repositories").apply {
             font = font.deriveFont(Font.BOLD)
-            border = JBUI.Borders.empty(4, 4, 2, 4)
+            alignmentX = LEFT_ALIGNMENT
         }
-        container.add(intro, BorderLayout.NORTH)
-
-        val grid = JPanel(GridLayout(0, 2, 6, 6)).apply {
-            border = JBUI.Borders.empty(4)
-        }
-        SmartRecipeCatalog.all().forEach { recipe ->
-            grid.add(createRecipeQuickCard(recipe))
-        }
-        container.add(JBScrollPane(grid), BorderLayout.CENTER)
-        return container
-    }
-
-    private fun createRecipeQuickCard(recipe: SmartRecipe): JPanel {
-        val card = JPanel(BorderLayout(4, 4)).apply {
-            border = BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(DepForgeColors.cardBorder, 1, true),
-                JBUI.Borders.empty(7, 9)
-            )
-            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-        }
-        val topRow = JPanel(BorderLayout(4, 0)).apply { isOpaque = false }
-        val nameLabel = JBLabel(recipe.name).apply {
-            font = font.deriveFont(Font.BOLD)
-        }
-        val catBadge = PillBadge(recipe.category.displayName, DepForgeColors.recipeBg, DepForgeColors.recipeFg)
-        topRow.add(nameLabel, BorderLayout.CENTER)
-        topRow.add(catBadge, BorderLayout.EAST)
-
-        val summaryLabel = JBLabel("<html><body style='width:155px;'>${recipe.summary}</body></html>").apply {
+        val desc = JBLabel("<html>Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and repositories in settings.gradle(.kts).</html>").apply {
             foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-            font = font.deriveFont((font.size2D - 1.5f).coerceAtLeast(10f))
+            border = JBUI.Borders.empty(4, 0, 10, 0)
+            alignmentX = LEFT_ALIGNMENT
         }
-        card.add(topRow, BorderLayout.NORTH)
-        card.add(summaryLabel, BorderLayout.CENTER)
-
-        card.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) {
-                searchField.text = recipe.id
-                performSearch()
+        val examplesRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
+            isOpaque = false
+            alignmentX = LEFT_ALIGNMENT
+            add(JBLabel("Try:").apply { foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND })
+            listOf("sqldelight", "ktor", "koin", "room", "compose-bom").forEach { keyword ->
+                add(ActionLink(keyword) {
+                    searchField.text = keyword
+                    performSearch()
+                })
             }
-        })
-        return card
+        }
+        panel.add(title)
+        panel.add(desc)
+        panel.add(examplesRow)
+        panel.add(Box.createVerticalGlue())
+        return panel
     }
 
     private fun wireEvents() {
@@ -332,35 +300,17 @@ class SearchAndAddPanel(
             }
         })
         searchButton.addActionListener { performSearch() }
+        scopeCombo.addActionListener { applyScopeFilter() }
         refreshProjectButton.addActionListener { reloadProjectSnapshot(force = true) }
-        backToQuickStartBtn.addActionListener { leftCardLayout.show(leftCardPanel, "EMPTY") }
-        moduleCombo.addActionListener {
-            updateSourceSetCombo()
-            updateLiveCodePreview()
-        }
-        sourceSetCombo.addActionListener { updateLiveCodePreview() }
-        configCombo.addActionListener { updateLiveCodePreview() }
-        useCatalogCheckbox.addActionListener { updateLiveCodePreview() }
-        declareInRootCheckbox.addActionListener { updateLiveCodePreview() }
-        applyInModuleCheckbox.addActionListener { updateLiveCodePreview() }
-
+        moduleCombo.addActionListener { updateSourceSetCombo() }
         resultsList.addListSelectionListener {
-            if (!it.valueIsAdjusting) {
-                onResultSelected(resultsList.selectedValue)
-            }
+            if (!it.valueIsAdjusting) onResultSelected(resultsList.selectedValue)
         }
         versionCombo.addActionListener {
             val ver = versionCombo.selectedItem as? String ?: return@addActionListener
             refreshCompatibilityAndMetadataForSelectedVersion(ver)
-            updateLiveCodePreview()
         }
-        stageQueueButton.addActionListener { stageCurrentSelectionToQueue() }
-        clearQueueButton.addActionListener {
-            forgeQueue.clear()
-            refreshQueueButtons()
-        }
-        applyQueueButton.addActionListener { applyQueuedItems() }
-        applyNowButton.addActionListener { previewAndApplyCurrentItem() }
+        addButton.addActionListener { previewAndApplyCurrentItem() }
     }
 
     fun reloadProjectSnapshot(force: Boolean) {
@@ -369,15 +319,14 @@ class SearchAndAddPanel(
         moduleCombo.model = DefaultComboBoxModel(targets.toTypedArray())
         updateSourceSetCombo()
 
-        constraintsBar.removeAll()
         val c = snapshot.constraints
-        c.kotlinVersion?.let { constraintsBar.add(PillBadge("Kotlin $it", DepForgeColors.portalBg, DepForgeColors.portalFg)) }
-        c.agpVersion?.let { constraintsBar.add(PillBadge("AGP $it", DepForgeColors.googleBg, DepForgeColors.googleFg)) }
-        c.gradleVersion?.let { constraintsBar.add(PillBadge("Gradle $it", DepForgeColors.neutralBg, DepForgeColors.neutralFg)) }
-        c.compileSdk?.let { constraintsBar.add(PillBadge("SDK $it", DepForgeColors.neutralBg, DepForgeColors.neutralFg)) }
-        constraintsBar.revalidate()
-        constraintsBar.repaint()
-        updateLiveCodePreview()
+        val parts = listOfNotNull(
+            c.kotlinVersion?.let { "Kotlin $it" },
+            c.agpVersion?.let { "AGP $it" },
+            c.gradleVersion?.let { "Gradle $it" },
+            c.compileSdk?.let { "SDK $it" }
+        )
+        constraintsLabel.text = if (parts.isEmpty()) "No Gradle constraints detected" else parts.joinToString(" · ")
     }
 
     private fun updateSourceSetCombo() {
@@ -394,7 +343,7 @@ class SearchAndAddPanel(
     private fun performSearch() {
         val q = searchField.text.trim()
         if (q.isBlank()) {
-            leftCardLayout.show(leftCardPanel, "EMPTY")
+            listCardLayout.show(listCardPanel, "EMPTY")
             return
         }
         searchButton.isEnabled = false
@@ -410,30 +359,29 @@ class SearchAndAddPanel(
                 allSearchItems.clear()
                 res.recipes.forEach { allSearchItems.add(SearchListItem.RecipeItem(it)) }
                 res.artifacts.forEach { allSearchItems.add(SearchListItem.ArtifactItem(it)) }
-                applyFilterToResults()
-                leftCardLayout.show(leftCardPanel, "RESULTS")
+                applyScopeFilter()
+                listCardLayout.show(listCardPanel, "RESULTS")
                 searchButton.isEnabled = true
                 searchButton.text = "Search"
             }
         }
     }
 
-    private fun applyFilterToResults() {
+    private fun applyScopeFilter() {
+        val scope = scopeCombo.selectedItem as? SearchScope ?: SearchScope.ALL
         resultsModel.clear()
-        val filtered = allSearchItems.filter { item ->
-            when (activeFilter) {
-                SearchFilter.ALL -> true
-                SearchFilter.RECIPES -> item is SearchListItem.RecipeItem
-                SearchFilter.MAVEN_CENTRAL -> item is SearchListItem.ArtifactItem && item.artifact.repoSource == RepoSource.MAVEN_CENTRAL
-                SearchFilter.GOOGLE -> item is SearchListItem.ArtifactItem && item.artifact.repoSource == RepoSource.GOOGLE_MAVEN
-                SearchFilter.PLUGINS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.GRADLE_PLUGIN) ||
+        allSearchItems.filter { item ->
+            when (scope) {
+                SearchScope.ALL -> true
+                SearchScope.RECIPES -> item is SearchListItem.RecipeItem
+                SearchScope.LIBRARIES -> item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.LIBRARY
+                SearchScope.PLUGINS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.GRADLE_PLUGIN) ||
                     (item is SearchListItem.RecipeItem && item.match.recipe.plugins.isNotEmpty())
-                SearchFilter.BOMS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.BOM) ||
+                SearchScope.BOMS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.BOM) ||
                     (item is SearchListItem.RecipeItem && item.match.recipe.artifacts.any { it.isBom })
-                SearchFilter.JITPACK -> item is SearchListItem.ArtifactItem && item.artifact.repoSource == RepoSource.JITPACK
             }
-        }
-        filtered.forEach(resultsModel::addElement)
+        }.forEach(resultsModel::addElement)
+
         if (resultsModel.size() > 0) {
             resultsList.selectedIndex = 0
         }
@@ -444,16 +392,15 @@ class SearchAndAddPanel(
         recipePluginCheckboxes.clear()
         recipeArtifactCheckboxes.clear()
         bomMemberCheckboxes.clear()
-        optionsCheckboxesPanel.removeAll()
+        optionsPanel.removeAll()
 
         if (item == null) {
-            applyNowButton.isEnabled = false
-            stageQueueButton.isEnabled = false
-            updateLiveCodePreview()
+            addButton.isEnabled = false
+            detailTitleLabel.text = "No selection"
+            compatLabel.text = ""
             return
         }
-        applyNowButton.isEnabled = true
-        stageQueueButton.isEnabled = true
+        addButton.isEnabled = true
 
         when (item) {
             is SearchListItem.RecipeItem -> {
@@ -463,42 +410,36 @@ class SearchAndAddPanel(
                 versionCombo.model = DefaultComboBoxModel(versions.toTypedArray())
                 item.match.resolvedPrimaryVersion?.let { versionCombo.selectedItem = it }
 
-                val hasPlugins = recipe.plugins.isNotEmpty()
-                pluginPolicyRow.isVisible = hasPlugins
-
-                if (hasPlugins) {
-                    optionsCheckboxesPanel.add(sectionTitle("Companion Gradle Plugins (2-file apply)"))
+                pluginPolicyRow.isVisible = recipe.plugins.isNotEmpty()
+                if (recipe.plugins.isNotEmpty()) {
+                    optionsPanel.add(sectionHeader("Plugins"))
                     recipe.plugins.forEach { plugin ->
-                        val cb = JBCheckBox("${plugin.pluginId}  (alias: ${plugin.alias})", plugin.applyByDefault).apply {
-                            addActionListener { updateLiveCodePreview() }
-                        }
+                        val cb = JBCheckBox("${plugin.pluginId} (${plugin.alias})", plugin.applyByDefault)
                         recipePluginCheckboxes.add(plugin to cb)
-                        optionsCheckboxesPanel.add(cb)
+                        optionsPanel.add(cb)
                     }
-                    optionsCheckboxesPanel.add(Box.createVerticalStrut(6))
+                    optionsPanel.add(Box.createVerticalStrut(6))
                 }
 
-                optionsCheckboxesPanel.add(sectionTitle("Artifacts & Source Sets"))
+                optionsPanel.add(sectionHeader("Artifacts"))
                 recipe.artifacts.forEach { art ->
-                    val label = "${art.groupId}:${art.artifactId}  [${art.kmpSourceSet} · ${art.defaultConfiguration}] — ${art.description}"
-                    val cb = JBCheckBox(label, art.requiredByDefault).apply {
-                        addActionListener { updateLiveCodePreview() }
-                    }
+                    val label = "${art.groupId}:${art.artifactId} [${art.kmpSourceSet} · ${art.defaultConfiguration}]"
+                    val cb = JBCheckBox(label, art.requiredByDefault)
                     recipeArtifactCheckboxes.add(art to cb)
-                    optionsCheckboxesPanel.add(cb)
+                    optionsPanel.add(cb)
                 }
 
-                val firstArt = recipe.artifacts.firstOrNull()
-                if (firstArt != null && item.match.resolvedPrimaryVersion != null) {
+                val first = recipe.artifacts.firstOrNull()
+                if (first != null && item.match.resolvedPrimaryVersion != null) {
                     loadDocsAndTreeAsync(
-                        ArtifactCoordinate(firstArt.groupId, firstArt.artifactId, item.match.resolvedPrimaryVersion),
+                        ArtifactCoordinate(first.groupId, first.artifactId, item.match.resolvedPrimaryVersion),
                         item.match.resolvedPrimaryVersion
                     )
                 }
             }
             is SearchListItem.ArtifactItem -> {
                 val art = item.artifact
-                detailTitleLabel.text = art.pluginId ?: art.coordinate
+                detailTitleLabel.text = art.pluginId ?: art.artifactId
                 pluginPolicyRow.isVisible = (art.kind == ArtifactKind.GRADLE_PLUGIN)
 
                 versionCombo.model = DefaultComboBoxModel(art.versions.ifEmpty { listOf(art.latestVersion) }.toTypedArray())
@@ -518,16 +459,14 @@ class SearchAndAddPanel(
                         if (selectedItem == item && allVers.isNotEmpty()) {
                             versionCombo.model = DefaultComboBoxModel(allVers.toTypedArray())
                             versionCombo.selectedItem = best
-                            updateLiveCodePreview()
                         }
                     }
                 }
                 loadDocsAndTreeAsync(art, art.latestVersion)
             }
         }
-        optionsCheckboxesPanel.revalidate()
-        optionsCheckboxesPanel.repaint()
-        updateLiveCodePreview()
+        optionsPanel.revalidate()
+        optionsPanel.repaint()
     }
 
     private fun refreshCompatibilityAndMetadataForSelectedVersion(version: String) {
@@ -542,8 +481,8 @@ class SearchAndAddPanel(
     }
 
     private fun loadDocsAndTreeAsync(artifact: ArtifactCoordinate, version: String) {
-        docsPane.text = "<html><body style='font-family:sans-serif;padding:8px;'>Loading metadata, BOM members, and documentation...</body></html>"
-        preInstallTree.model = DefaultTreeModel(DefaultMutableTreeNode("Loading transitive dependencies for ${artifact.coordinate}:$version..."))
+        docsPane.text = "<html><body style='font-family:sans-serif;padding:8px;color:gray;'>Loading metadata...</body></html>"
+        preInstallTree.model = DefaultTreeModel(DefaultMutableTreeNode("Loading transitive dependencies..."))
 
         ApplicationManager.getApplication().executeOnPooledThread {
             val pom = service.searchService.fetchPom(artifact.groupId, artifact.artifactId, version, artifact.repoSource, artifact.pluginId)
@@ -556,51 +495,52 @@ class SearchAndAddPanel(
 
             SwingUtilities.invokeLater {
                 when (eval.status) {
-                    CompatibilityStatus.COMPATIBLE -> compatBadge.updateStyle("Compatible", DepForgeColors.googleBg, DepForgeColors.googleFg)
-                    CompatibilityStatus.PRE_RELEASE -> compatBadge.updateStyle("Pre-release", DepForgeColors.bomBg, DepForgeColors.bomFg)
-                    CompatibilityStatus.WARNING -> compatBadge.updateStyle(
-                        eval.reasons.firstOrNull() ?: "Check Compatibility",
-                        DepForgeColors.warningBg,
-                        DepForgeColors.warningFg
-                    )
+                    CompatibilityStatus.COMPATIBLE -> {
+                        compatLabel.text = "Compatible"
+                        compatLabel.foreground = JBColor(0x15803D, 0x86EFAC)
+                    }
+                    CompatibilityStatus.PRE_RELEASE -> {
+                        compatLabel.text = "Pre-release"
+                        compatLabel.foreground = JBColor(0xB45309, 0xFCD34D)
+                    }
+                    CompatibilityStatus.WARNING -> {
+                        compatLabel.text = eval.reasons.firstOrNull() ?: "Check compatibility"
+                        compatLabel.foreground = UIUtil.getErrorForeground()
+                    }
                 }
 
                 if (selectedItem is SearchListItem.ArtifactItem) {
                     bomMemberCheckboxes.clear()
-                    optionsCheckboxesPanel.removeAll()
+                    optionsPanel.removeAll()
                     if (isBom && bomMembers.isNotEmpty()) {
-                        optionsCheckboxesPanel.add(sectionTitle("BOM Managed Libraries (versionless in TOML)"))
+                        optionsPanel.add(sectionHeader("BOM Managed Libraries (versionless in TOML)"))
                         bomMembers.take(40).forEach { member ->
-                            val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false).apply {
-                                addActionListener { updateLiveCodePreview() }
-                            }
+                            val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false)
                             bomMemberCheckboxes.add(member to cb)
-                            optionsCheckboxesPanel.add(cb)
+                            optionsPanel.add(cb)
                         }
                     } else {
-                        optionsCheckboxesPanel.add(sectionTitle("Artifact Coordinate"))
-                        optionsCheckboxesPanel.add(JBLabel("${artifact.pluginId ?: artifact.coordinate}:$version"))
+                        optionsPanel.add(JBLabel("${artifact.pluginId ?: artifact.coordinate}:$version"))
                     }
-                    optionsCheckboxesPanel.revalidate()
-                    optionsCheckboxesPanel.repaint()
-                    updateLiveCodePreview()
+                    optionsPanel.revalidate()
+                    optionsPanel.repaint()
                 }
 
                 docsPane.text = buildString {
-                    append("<html><body style='font-family: sans-serif; padding: 8px;'>")
-                    append("<h3>${docs.title} <small>(${docs.version})</small></h3>")
-                    append("<p><b>Coordinate:</b> <code>${docs.coordinate}</code> &nbsp;|&nbsp; <b>Repo:</b> ${docs.repoSourceName}</p>")
+                    append("<html><body style='font-family:sans-serif;padding:6px;'>")
+                    append("<b>${docs.title}</b> (${docs.version})<br/>")
+                    append("<small>${docs.coordinate} · ${docs.repoSourceName}</small><br/><br/>")
                     if (docs.kmpTargets.isNotEmpty()) {
-                        append("<p><b>KMP Targets (.module):</b> ${docs.kmpTargets.joinToString(", ")}</p>")
+                        append("<b>KMP Targets:</b> ${docs.kmpTargets.joinToString(", ")}<br/>")
                     }
                     if (docs.licenses.isNotEmpty()) {
-                        append("<p><b>License:</b> ${docs.licenses.joinToString(", ")}</p>")
+                        append("<b>License:</b> ${docs.licenses.joinToString(", ")}<br/>")
                     }
                     append("<p>${docs.description}</p>")
-                    docs.homepageUrl?.let { append("<p><b>Homepage:</b> <a href='$it'>$it</a></p>") }
-                    docs.scmUrl?.let { append("<p><b>SCM:</b> <a href='$it'>$it</a></p>") }
+                    docs.homepageUrl?.let { append("<p>Homepage: <a href='$it'>$it</a></p>") }
+                    docs.scmUrl?.let { append("<p>Repository: <a href='$it'>$it</a></p>") }
                     if (!docs.readmeSummary.isNullOrBlank()) {
-                        append("<hr/><h4>README Excerpt</h4><pre style='white-space: pre-wrap;'>${docs.readmeSummary.replace("<", "&lt;")}</pre>")
+                        append("<hr/><pre style='white-space:pre-wrap;'>${docs.readmeSummary.replace("<", "&lt;")}</pre>")
                     }
                     append("</body></html>")
                 }
@@ -610,49 +550,87 @@ class SearchAndAddPanel(
         }
     }
 
-    private fun buildCurrentSelectionPlan(targetMod: ModuleInfo): Pair<List<PlannedPluginInsert>, List<PlannedDependencyInsert>>? {
+    private fun previewAndApplyCurrentItem() {
+        val targetMod = moduleCombo.selectedItem as? ModuleInfo ?: return
         val selectedVersion = (versionCombo.selectedItem as? String).orEmpty()
-        if (selectedVersion.isBlank()) return null
+        if (selectedVersion.isBlank()) return
         val selectedSs = (sourceSetCombo.selectedItem as? String)?.takeIf { targetMod.type == ModuleType.KMP && it != "default" }
         val selectedCfg = configCombo.selectedItem as? String ?: "implementation"
-
-        val plugins = mutableListOf<PlannedPluginInsert>()
-        val deps = mutableListOf<PlannedDependencyInsert>()
+        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
 
         when (val item = selectedItem) {
             is SearchListItem.RecipeItem -> {
                 val recipe = item.match.recipe
-                recipePluginCheckboxes.filter { it.second.isSelected }.forEach { (p, _) ->
-                    val pVer = item.match.resolvedPluginVersions[p.pluginId] ?: selectedVersion
-                    plugins.add(
-                        PlannedPluginInsert(
-                            pluginId = p.pluginId,
-                            version = pVer,
-                            preferredAlias = p.alias,
-                            declareInRootApplyFalse = declareInRootCheckbox.isSelected,
-                            applyInTargetModule = applyInModuleCheckbox.isSelected
-                        )
+                val selectedPlugins = recipePluginCheckboxes.filter { it.second.isSelected }.map { it.first }
+                val selectedArtifacts = recipeArtifactCheckboxes.filter { it.second.isSelected }.map { it.first }
+                val hasKsp = selectedPlugins.any { it.pluginId == "com.google.devtools.ksp" }
+
+                if (hasKsp && !snapshot.constraints.kotlinVersion.isNullOrBlank()) {
+                    addButton.isEnabled = false
+                    ApplicationManager.getApplication().executeOnPooledThread {
+                        val kspVers = service.searchService.pluginPortal.fetchPluginVersions("com.google.devtools.ksp")
+                        val suggested = CompatibilityEngine.suggestKspVersion(snapshot.constraints.kotlinVersion, kspVers, preReleaseCheckbox.isSelected)
+                        val plugins = selectedPlugins.map { p ->
+                            val ver = if (p.pluginId == "com.google.devtools.ksp" && suggested != null) suggested else {
+                                item.match.resolvedPluginVersions[p.pluginId] ?: selectedVersion
+                            }
+                            PlannedPluginInsert(
+                                pluginId = p.pluginId,
+                                version = ver,
+                                preferredAlias = p.alias,
+                                declareInRootApplyFalse = declareInRootCheckbox.isSelected,
+                                applyInTargetModule = applyInModuleCheckbox.isSelected
+                            )
+                        }
+                        val deps = selectedArtifacts.map { art ->
+                            PlannedDependencyInsert(
+                                groupId = art.groupId,
+                                artifactId = art.artifactId,
+                                version = if (art.isBomMember) null else selectedVersion,
+                                configuration = art.defaultConfiguration,
+                                targetSourceSet = if (targetMod.type == ModuleType.KMP) art.kmpSourceSet else null,
+                                isBomPlatform = art.isBom,
+                                isBomManagedMember = art.isBomMember,
+                                preferredAlias = art.alias,
+                                sharedVersionKey = recipe.versionGroupKey
+                            )
+                        }
+                        SwingUtilities.invokeLater {
+                            addButton.isEnabled = true
+                            executePlan(targetMod, plugins, deps, sortMode)
+                        }
+                    }
+                    return
+                }
+
+                val plugins = selectedPlugins.map { p ->
+                    PlannedPluginInsert(
+                        pluginId = p.pluginId,
+                        version = item.match.resolvedPluginVersions[p.pluginId] ?: selectedVersion,
+                        preferredAlias = p.alias,
+                        declareInRootApplyFalse = declareInRootCheckbox.isSelected,
+                        applyInTargetModule = applyInModuleCheckbox.isSelected
                     )
                 }
-                recipeArtifactCheckboxes.filter { it.second.isSelected }.forEach { (art, _) ->
-                    val targetSs = if (targetMod.type == ModuleType.KMP) art.kmpSourceSet else null
-                    deps.add(
-                        PlannedDependencyInsert(
-                            groupId = art.groupId,
-                            artifactId = art.artifactId,
-                            version = if (art.isBomMember) null else selectedVersion,
-                            configuration = art.defaultConfiguration,
-                            targetSourceSet = targetSs,
-                            isBomPlatform = art.isBom,
-                            isBomManagedMember = art.isBomMember,
-                            preferredAlias = art.alias,
-                            sharedVersionKey = recipe.versionGroupKey
-                        )
+                val deps = selectedArtifacts.map { art ->
+                    PlannedDependencyInsert(
+                        groupId = art.groupId,
+                        artifactId = art.artifactId,
+                        version = if (art.isBomMember) null else selectedVersion,
+                        configuration = art.defaultConfiguration,
+                        targetSourceSet = if (targetMod.type == ModuleType.KMP) art.kmpSourceSet else null,
+                        isBomPlatform = art.isBom,
+                        isBomManagedMember = art.isBomMember,
+                        preferredAlias = art.alias,
+                        sharedVersionKey = recipe.versionGroupKey
                     )
                 }
+                executePlan(targetMod, plugins, deps, sortMode)
             }
             is SearchListItem.ArtifactItem -> {
                 val art = item.artifact
+                val plugins = mutableListOf<PlannedPluginInsert>()
+                val deps = mutableListOf<PlannedDependencyInsert>()
                 if (art.kind == ArtifactKind.GRADLE_PLUGIN && art.pluginId != null) {
                     plugins.add(
                         PlannedPluginInsert(
@@ -688,124 +666,17 @@ class SearchAndAddPanel(
                         )
                     }
                 }
+                executePlan(targetMod, plugins, deps, sortMode)
             }
-            null -> return null
-        }
-        return plugins to deps
-    }
-
-    private fun updateLiveCodePreview() {
-        val targetMod = moduleCombo.selectedItem as? ModuleInfo
-        val pair = if (targetMod != null) buildCurrentSelectionPlan(targetMod) else null
-        if (targetMod == null || pair == null) {
-            liveCodePane.text = DiffHtmlRenderer.renderMultiFilePreview(emptyList())
-            return
-        }
-        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
-        val previews = InsertionPlanner.plan(
-            InsertionPlanRequest(
-                snapshot = snapshot,
-                targetModule = targetMod,
-                plugins = pair.first,
-                dependencies = pair.second,
-                useVersionCatalog = useCatalogCheckbox.isSelected,
-                createCatalogIfMissing = DepForgeSettings.getInstance().state.createCatalogIfMissing,
-                sortMode = sortMode
-            )
-        )
-        liveCodePane.text = DiffHtmlRenderer.renderMultiFilePreview(
-            previews,
-            emptyMessage = "All selected items are already present in ${targetMod.gradlePath}."
-        )
-        liveCodePane.caretPosition = 0
-    }
-
-    private fun stageCurrentSelectionToQueue() {
-        val targetMod = moduleCombo.selectedItem as? ModuleInfo ?: return
-        val pair = buildCurrentSelectionPlan(targetMod) ?: return
-        if (pair.first.isEmpty() && pair.second.isEmpty()) return
-
-        val title = detailTitleLabel.text
-        forgeQueue.addOrReplace(
-            StagedForgeItem(
-                id = "${targetMod.gradlePath}:$title",
-                label = "$title -> ${targetMod.gradlePath}",
-                targetModule = targetMod,
-                plugins = pair.first,
-                dependencies = pair.second
-            )
-        )
-        refreshQueueButtons()
-        service.notifyMessage("DepForge Queue", "Staged $title for ${targetMod.gradlePath} (${forgeQueue.size()} item(s) in queue).")
-    }
-
-    private fun refreshQueueButtons() {
-        val count = forgeQueue.size()
-        applyQueueButton.isVisible = count > 0
-        clearQueueButton.isVisible = count > 0
-        applyQueueButton.text = "Apply Queue ($count)"
-    }
-
-    private fun applyQueuedItems() {
-        val items = forgeQueue.all()
-        if (items.isEmpty()) return
-        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
-        val requests = items.map { item ->
-            InsertionPlanRequest(
-                snapshot = snapshot,
-                targetModule = item.targetModule,
-                plugins = item.plugins,
-                dependencies = item.dependencies,
-                useVersionCatalog = useCatalogCheckbox.isSelected,
-                createCatalogIfMissing = DepForgeSettings.getInstance().state.createCatalogIfMissing,
-                sortMode = sortMode
-            )
-        }
-        val previews = InsertionPlanner.planBatch(requests)
-        if (previews.isEmpty()) {
-            service.notifyMessage("DepForge Queue", "All queued items are already present.")
-            return
-        }
-        val dialog = DiffPreviewDialog(project, previews, "DepForge — Apply Queued Changes (${items.size} items)")
-        if (dialog.showAndGet()) {
-            service.applyChangesAndNotify(previews, "DepForge Batch Applied (${items.size} items)")
-            forgeQueue.clear()
-            refreshQueueButtons()
-            reloadProjectSnapshot(force = true)
-            onAfterApplied()
+            null -> Unit
         }
     }
 
-    private fun previewAndApplyCurrentItem() {
-        val targetMod = moduleCombo.selectedItem as? ModuleInfo ?: return
-        val pair = buildCurrentSelectionPlan(targetMod) ?: return
-        val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
-
-        // Resolve KSP version alignment if needed off-EDT when KSP plugin is checked
-        val hasKsp = pair.first.any { it.pluginId == "com.google.devtools.ksp" }
-        if (hasKsp && !snapshot.constraints.kotlinVersion.isNullOrBlank()) {
-            applyNowButton.isEnabled = false
-            ApplicationManager.getApplication().executeOnPooledThread {
-                val kspVers = service.searchService.pluginPortal.fetchPluginVersions("com.google.devtools.ksp")
-                val suggested = CompatibilityEngine.suggestKspVersion(snapshot.constraints.kotlinVersion, kspVers, preReleaseCheckbox.isSelected)
-                val adjustedPlugins = pair.first.map { p ->
-                    if (p.pluginId == "com.google.devtools.ksp" && suggested != null) p.copy(version = suggested) else p
-                }
-                SwingUtilities.invokeLater {
-                    applyNowButton.isEnabled = true
-                    executeSinglePlan(targetMod, adjustedPlugins, pair.second, sortMode)
-                }
-            }
-        } else {
-            executeSinglePlan(targetMod, pair.first, pair.second, sortMode)
-        }
-    }
-
-    private fun executeSinglePlan(
+    private fun executePlan(
         targetMod: ModuleInfo,
         plugins: List<PlannedPluginInsert>,
         deps: List<PlannedDependencyInsert>,
-        sortMode: dev.fandiidnaf.depforge.model.SortMode
+        sortMode: SortMode
     ) {
         val previews = InsertionPlanner.plan(
             InsertionPlanRequest(
@@ -822,7 +693,7 @@ class SearchAndAddPanel(
             service.notifyMessage("DepForge", "Selected dependencies/plugins are already present in ${targetMod.gradlePath}.")
             return
         }
-        val dialog = DiffPreviewDialog(project, previews, "DepForge — Confirm Changes to ${targetMod.gradlePath}")
+        val dialog = DiffPreviewDialog(project, previews, "DepForge — Preview Changes for ${targetMod.gradlePath}")
         if (dialog.showAndGet()) {
             service.applyChangesAndNotify(previews, "DepForge Applied Changes")
             reloadProjectSnapshot(force = true)
@@ -830,7 +701,7 @@ class SearchAndAddPanel(
         }
     }
 
-    private fun sectionTitle(text: String): JBLabel = JBLabel(text).apply {
+    private fun sectionHeader(text: String): JBLabel = JBLabel(text).apply {
         font = font.deriveFont(Font.BOLD)
         border = JBUI.Borders.empty(4, 0, 2, 0)
     }
@@ -841,70 +712,37 @@ class SearchAndAddPanel(
         return swingNode
     }
 
-    private class RichSearchCellRenderer : ListCellRenderer<SearchListItem> {
-        private val card = JPanel(BorderLayout(6, 2))
-        private val topRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false }
-        private val bottomRow = JPanel(BorderLayout(6, 0)).apply { isOpaque = false }
-        private val titleLabel = JBLabel().apply { font = font.deriveFont(Font.BOLD) }
-        private val subtitleLabel = JBLabel().apply {
-            font = font.deriveFont((font.size2D - 1.5f).coerceAtLeast(10f))
-        }
-        private val versionBadge = PillBadge("", DepForgeColors.neutralBg, DepForgeColors.neutralFg)
-        private val sourceBadge = PillBadge("", DepForgeColors.neutralBg, DepForgeColors.neutralFg)
-
-        init {
-            topRow.add(titleLabel, BorderLayout.CENTER)
-            topRow.add(versionBadge, BorderLayout.EAST)
-            bottomRow.add(subtitleLabel, BorderLayout.CENTER)
-            bottomRow.add(sourceBadge, BorderLayout.EAST)
-            card.add(topRow, BorderLayout.NORTH)
-            card.add(bottomRow, BorderLayout.SOUTH)
-        }
-
-        override fun getListCellRendererComponent(
+    private class CleanResultCellRenderer : ColoredListCellRenderer<SearchListItem>() {
+        override fun customizeCellRenderer(
             list: JList<out SearchListItem>,
             value: SearchListItem?,
             index: Int,
-            isSelected: Boolean,
-            cellHasFocus: Boolean
-        ): Component {
-            card.border = BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, DepForgeColors.cardBorder),
-                JBUI.Borders.empty(6, 8)
-            )
-            card.background = if (isSelected) DepForgeColors.cardSelectedBg else list.background
-            titleLabel.foreground = list.foreground
-            subtitleLabel.foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-
+            selected: Boolean,
+            hasFocus: Boolean
+        ) {
+            border = JBUI.Borders.empty(4, 6)
             when (value) {
                 is SearchListItem.RecipeItem -> {
-                    val r = value.match.recipe
-                    titleLabel.text = r.name
-                    subtitleLabel.text = r.summary
-                    versionBadge.updateStyle(
-                        value.match.resolvedPrimaryVersion ?: "live",
-                        DepForgeColors.neutralBg,
-                        DepForgeColors.neutralFg
-                    )
-                    sourceBadge.updateStyle("Recipe", DepForgeColors.recipeBg, DepForgeColors.recipeFg)
+                    append(value.match.recipe.name, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                    value.match.resolvedPrimaryVersion?.let {
+                        append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    }
+                    append("  · Recipe", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
                 }
                 is SearchListItem.ArtifactItem -> {
                     val a = value.artifact
-                    titleLabel.text = a.pluginId ?: a.artifactId
-                    subtitleLabel.text = a.coordinate
-                    versionBadge.updateStyle(a.latestVersion, DepForgeColors.neutralBg, DepForgeColors.neutralFg)
-                    val (badgeText, bg, fg) = when {
-                        a.kind == ArtifactKind.BOM -> Triple("BOM", DepForgeColors.bomBg, DepForgeColors.bomFg)
-                        a.kind == ArtifactKind.GRADLE_PLUGIN -> Triple("Portal", DepForgeColors.portalBg, DepForgeColors.portalFg)
-                        a.repoSource == RepoSource.GOOGLE_MAVEN -> Triple("Google", DepForgeColors.googleBg, DepForgeColors.googleFg)
-                        a.repoSource == RepoSource.JITPACK -> Triple("JitPack", DepForgeColors.jitpackBg, DepForgeColors.jitpackFg)
-                        else -> Triple(a.repoSource.badge, DepForgeColors.mavenBg, DepForgeColors.mavenFg)
+                    val primary = a.pluginId ?: a.artifactId
+                    append(primary, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                    append("  ${a.latestVersion}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    val tag = when (a.kind) {
+                        ArtifactKind.BOM -> "BOM"
+                        ArtifactKind.GRADLE_PLUGIN -> "Plugin"
+                        ArtifactKind.LIBRARY -> a.repoSource.displayName
                     }
-                    sourceBadge.updateStyle(badgeText, bg, fg)
+                    append("  · ${a.groupId} ($tag)", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
                 }
                 null -> Unit
             }
-            return card
         }
     }
 }

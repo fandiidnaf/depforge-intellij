@@ -51,7 +51,7 @@ class DepForgeToolWindowFactory : ToolWindowFactory, DumbAware {
 
         val forgeContent = contentFactory.createContent(searchPanel, "Forge", false).apply { isCloseable = false }
         updatesContent.isCloseable = false
-        val graphContent = contentFactory.createContent(treePanel, "Dependency Graph", false).apply { isCloseable = false }
+        val graphContent = contentFactory.createContent(treePanel, "Tree", false).apply { isCloseable = false }
         val organizerContent = contentFactory.createContent(formatPanel, "Organizer", false).apply { isCloseable = false }
 
         toolWindow.contentManager.addContent(forgeContent)
