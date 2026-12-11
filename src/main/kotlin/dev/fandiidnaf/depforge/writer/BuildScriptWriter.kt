@@ -373,7 +373,11 @@ object BuildScriptWriter {
                 return i
             }
         }
-        return if (lastNonEmpty >= 0) lastNonEmpty + 1 else lines.size
+        return when {
+            lastNonEmpty >= 0 -> lastNonEmpty + 1
+            lines.size > 1 -> 1
+            else -> lines.size
+        }
     }
 
     private fun findTopLevelDependenciesBlock(content: String): Pair<Int, Int>? {
@@ -394,31 +398,61 @@ object BuildScriptWriter {
         return openIdx to closeIdx
     }
 
-    private fun findMatchingBrace(content: CharSequence, openIdx: Int): Int? {
+    fun findMatchingBrace(content: CharSequence, openIdx: Int): Int? {
         if (openIdx < 0 || openIdx >= content.length) return null
         var depth = 0
         var inString = false
         var quoteChar = '"'
+        var inLineComment = false
+        var inBlockComment = false
         var i = openIdx
         while (i < content.length) {
             val c = content[i]
+            val next = if (i + 1 < content.length) content[i + 1] else '\u0000'
+
+            if (inLineComment) {
+                if (c == '\n') inLineComment = false
+                i++
+                continue
+            }
+            if (inBlockComment) {
+                if (c == '*' && next == '/') {
+                    inBlockComment = false
+                    i += 2
+                    continue
+                }
+                i++
+                continue
+            }
             if (inString) {
                 if (c == '\\') {
                     i += 2
                     continue
                 }
                 if (c == quoteChar) inString = false
-            } else {
-                when (c) {
-                    '"', '\'' -> {
-                        inString = true
-                        quoteChar = c
-                    }
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) return i
-                    }
+                i++
+                continue
+            }
+
+            if (c == '/' && next == '/') {
+                inLineComment = true
+                i += 2
+                continue
+            }
+            if (c == '/' && next == '*') {
+                inBlockComment = true
+                i += 2
+                continue
+            }
+            when (c) {
+                '"', '\'' -> {
+                    inString = true
+                    quoteChar = c
+                }
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return i
                 }
             }
             i++

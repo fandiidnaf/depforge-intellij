@@ -448,19 +448,8 @@ object ProjectAnalyzer {
         val match = headerRegex.find(content) ?: return null
         val openBraceIdx = content.indexOf('{', match.range.first)
         if (openBraceIdx < 0) return null
-        var depth = 0
-        for (i in openBraceIdx until content.length) {
-            when (content[i]) {
-                '{' -> depth++
-                '}' -> {
-                    depth--
-                    if (depth == 0) {
-                        return content.substring(openBraceIdx + 1, i)
-                    }
-                }
-            }
-        }
-        return null
+        val closeBraceIdx = dev.fandiidnaf.depforge.writer.BuildScriptWriter.findMatchingBrace(content, openBraceIdx) ?: return null
+        return content.substring(openBraceIdx + 1, closeBraceIdx)
     }
 
     private fun findBuildFile(dir: File, vararg names: String): File? {

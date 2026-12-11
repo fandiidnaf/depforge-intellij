@@ -150,4 +150,27 @@ class BuildScriptWriterTest {
         )
         assertTrue(updated.contains("implementation 'com.squareup.retrofit2:retrofit:2.11.0'"))
     }
+
+    @Test
+    fun `inserts into existing root plugins block even when comments contain apostrophes`() {
+        val kmpRoot = """
+            plugins {
+                // this is necessary to avoid the plugins to be loaded multiple times
+                // in each subproject's classloader
+                alias(libs.plugins.androidApplication) apply false
+                alias(libs.plugins.kotlinMultiplatform) apply false
+            }
+        """.trimIndent()
+
+        val updated = BuildScriptWriter.insertPlugin(
+            content = kmpRoot,
+            dsl = BuildScriptDsl.KOTLIN_DSL,
+            catalogAlias = "sqldelight",
+            pluginId = "app.cash.sqldelight",
+            applyFalse = true
+        )
+
+        assertEquals(1, Regex("""(?m)^\s*plugins\s*\{""").findAll(updated).count())
+        assertTrue(updated.contains("alias(libs.plugins.sqldelight) apply false"))
+    }
 }
