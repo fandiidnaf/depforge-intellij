@@ -9,7 +9,6 @@ import com.intellij.ui.JBColor
 import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
 import com.intellij.ui.SimpleTextAttributes
-import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
@@ -249,25 +248,13 @@ class SearchAndAddPanel(
             font = font.deriveFont(Font.BOLD)
             alignmentX = LEFT_ALIGNMENT
         }
-        val desc = JBLabel("<html>Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and repositories in settings.gradle(.kts).</html>").apply {
+        val desc = JBLabel("<html>Type a keyword, group ID (e.g. app.cash.sqldelight), or coordinate (group:artifact).</html>").apply {
             foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-            border = JBUI.Borders.empty(4, 0, 10, 0)
+            border = JBUI.Borders.empty(4, 0, 0, 0)
             alignmentX = LEFT_ALIGNMENT
-        }
-        val examplesRow = JPanel(FlowLayout(FlowLayout.LEFT, 6, 2)).apply {
-            isOpaque = false
-            alignmentX = LEFT_ALIGNMENT
-            add(JBLabel("Try:").apply { foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND })
-            listOf("sqldelight", "ktor", "koin", "room", "compose-bom").forEach { keyword ->
-                add(ActionLink(keyword) {
-                    searchField.text = keyword
-                    performSearch()
-                })
-            }
         }
         panel.add(title)
         panel.add(desc)
-        panel.add(examplesRow)
         panel.add(Box.createVerticalGlue())
         return panel
     }
@@ -592,12 +579,12 @@ class SearchAndAddPanel(
             val primary = value.pluginId ?: value.artifactId
             append(primary, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
             append("  ${value.latestVersion}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-            val tag = when (value.kind) {
-                ArtifactKind.BOM -> "BOM"
-                ArtifactKind.GRADLE_PLUGIN -> "Plugin"
-                ArtifactKind.LIBRARY -> value.repoSource.displayName
+            val detail = when (value.kind) {
+                ArtifactKind.BOM -> "${value.groupId} · BOM"
+                ArtifactKind.GRADLE_PLUGIN -> "Gradle Plugin · ${value.repoSource.displayName}"
+                ArtifactKind.LIBRARY -> "${value.groupId} · ${value.repoSource.displayName}"
             }
-            append("  · ${value.groupId} ($tag)", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
+            append("  · $detail", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
         }
     }
 }

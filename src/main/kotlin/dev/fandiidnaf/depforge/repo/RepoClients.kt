@@ -28,16 +28,22 @@ class DefaultHttpTransport : HttpTransport {
         .build()
 
     override fun get(url: String, headers: Map<String, String>): String? {
-        return runCatching {
-            val builder = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
-                .header("User-Agent", "DepForge-IntelliJ/1.0.0")
-                .GET()
-            headers.forEach { (k, v) -> builder.header(k, v) }
-            val resp = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-            if (resp.statusCode() in 200..299) resp.body() else null
-        }.getOrNull()
+        val maxAttempts = if (url.contains("search.maven.org")) 2 else 1
+        repeat(maxAttempts) { attempt ->
+            val result = runCatching {
+                val builder = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(12))
+                    .header("User-Agent", "DepForge-IntelliJ/1.0.0")
+                    .GET()
+                headers.forEach { (k, v) -> builder.header(k, v) }
+                val resp = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+                if (resp.statusCode() in 200..299) resp.body() else null
+            }.getOrNull()
+            if (result != null) return result
+            if (attempt + 1 < maxAttempts) Thread.sleep(250)
+        }
+        return null
     }
 }
 
@@ -63,27 +69,138 @@ class MavenCentralClient(
     private val cache: DiskCache
 ) {
     private val metadataTtl = 2 * 60 * 60 * 1000L
+    private val dirHrefRegex = Regex("""href="([A-Za-z0-9._-]+)/"""")
+    private val kmpLeafSuffixes = listOf(
+        "-androidnativearm32", "-androidnativearm64", "-androidnativex64", "-androidnativex86",
+        "-iosarm32", "-iosarm64", "-iossimulatorarm64", "-iosx64",
+        "-macosarm64", "-macosx64", "-linuxarm64", "-linuxx64", "-mingwx64",
+        "-tvosarm64", "-tvossimulatorarm64", "-tvosx64",
+        "-watchosarm32", "-watchosarm64", "-watchosdevicearm64", "-watchossimulatorarm64", "-watchosx64",
+        "-metadata", "-wasm-js", "-wasm", "-js", "-jvm"
+    )
 
-    fun search(query: String, limit: Int = 25): List<ArtifactCoordinate> {
+    fun search(query: String, limit: Int = 30): List<ArtifactCoordinate> {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return emptyList()
 
-        val encodedQ = if (trimmed.contains(':') && !trimmed.contains(' ')) {
-            val parts = trimmed.split(':')
-            val g = parts[0].trim()
-            val a = parts.getOrElse(1) { "" }.trim()
-            if (a.isNotEmpty()) {
-                urlEncode("g:$g AND a:$a")
-            } else {
-                urlEncode("g:$g")
+        val collected = linkedMapOf<String, ArtifactCoordinate>()
+        fun addAllUnique(items: List<ArtifactCoordinate>) {
+            for (item in items) {
+                val key = "${item.groupId}:${item.artifactId}"
+                collected.putIfAbsent(key, item)
             }
-        } else {
-            urlEncode(trimmed)
         }
 
-        val url = "https://search.maven.org/solrsearch/select?q=$encodedQ&rows=$limit&wt=json"
-        val body = cache.getIfFresh("mc_search:$url", 15 * 60 * 1000L) ?: http.get(url)?.also {
-            cache.put("mc_search:$url", it)
+        // 1. Direct coordinate search: `group:artifact` or `group:partial`
+        if (trimmed.contains(':') && !trimmed.contains(' ')) {
+            val g = trimmed.substringBefore(':').trim()
+            val a = trimmed.substringAfter(':').trim()
+            if (g.isNotEmpty()) {
+                addAllUnique(browseGroupOnRepo1(g, artifactFilter = a.ifBlank { null }, limit = limit))
+            }
+            if (collected.isEmpty()) {
+                val solrQ = if (a.isNotEmpty()) "g:$g AND a:*$a*" else "g:$g"
+                addAllUnique(solrSearch(solrQ, limit))
+            }
+            return collected.values.toList()
+        }
+
+        // 2. Dotted ID search (exact groupId like `app.cash.sqldelight` or partial prefix like `app.cash.sql`)
+        if (trimmed.contains('.') && !trimmed.contains(' ')) {
+            addAllUnique(browseGroupOnRepo1(trimmed, artifactFilter = null, limit = limit))
+            if (collected.isEmpty() && trimmed.count { it == '.' } >= 1) {
+                val parentGroup = trimmed.substringBeforeLast('.')
+                val lastPrefix = trimmed.substringAfterLast('.').lowercase()
+                val childDirs = listDirectoryEntries(parentGroup)
+                    .filter { it.lowercase().startsWith(lastPrefix) }
+                    .take(3)
+                for (child in childDirs) {
+                    val subGroup = "$parentGroup.$child"
+                    addAllUnique(browseGroupOnRepo1(subGroup, artifactFilter = null, limit = limit / 2))
+                }
+            }
+            addAllUnique(solrSearch(trimmed, limit))
+            return collected.values.toList()
+        }
+
+        // 3. Keyword search + automatic group expansion on top active matched groups
+        val solrHits = solrSearchWithTimestamp(trimmed, rows = 30)
+        val topGroupsToExpand = solrHits
+            .filter { (art, _) -> art.groupId.lowercase().contains(trimmed.lowercase()) }
+            .sortedWith(
+                compareByDescending<Pair<ArtifactCoordinate, Long>> { (art, _) ->
+                    art.kind == ArtifactKind.GRADLE_PLUGIN
+                }.thenByDescending { (_, ts) -> ts }
+            )
+            .map { it.first.groupId }
+            .distinct()
+            .take(2)
+
+        for (group in topGroupsToExpand) {
+            addAllUnique(browseGroupOnRepo1(group, artifactFilter = null, limit = 24))
+        }
+        addAllUnique(solrHits.map { it.first })
+        return collected.values.toList()
+    }
+
+    fun browseGroupOnRepo1(
+        groupId: String,
+        artifactFilter: String? = null,
+        limit: Int = 25
+    ): List<ArtifactCoordinate> {
+        val entries = listDirectoryEntries(groupId)
+        if (entries.isEmpty()) return emptyList()
+
+        val entrySet = entries.toSet()
+        val filterLower = artifactFilter?.lowercase()
+        val filtered = entries.filter { name ->
+            val matchesFilter = filterLower == null || name.lowercase().contains(filterLower)
+            val isRedundantKmpLeaf = filterLower == null && kmpLeafSuffixes.any { suffix ->
+                name.endsWith(suffix) && entrySet.contains(name.removeSuffix(suffix))
+            }
+            matchesFilter && !isRedundantKmpLeaf
+        }.take(limit)
+
+        return filtered.parallelStream().map { artifactId ->
+            val versions = fetchVersions(groupId, artifactId)
+            val latest = versions.firstOrNull { !VersionComparator.isPreRelease(it) } ?: versions.firstOrNull()
+                ?: return@map null
+            val kind = classifyKind(artifactId, packaging = null)
+            ArtifactCoordinate(
+                groupId = groupId,
+                artifactId = artifactId,
+                latestVersion = latest,
+                versions = versions,
+                repoSource = RepoSource.MAVEN_CENTRAL,
+                kind = kind,
+                pluginId = if (kind == ArtifactKind.GRADLE_PLUGIN) artifactId.removeSuffix(".gradle.plugin") else null
+            )
+        }.toList().filterNotNull()
+    }
+
+    private fun listDirectoryEntries(groupOrPath: String): List<String> {
+        val cleanPath = groupOrPath.trim('.').replace('.', '/')
+        if (cleanPath.isBlank()) return emptyList()
+        val url = "https://repo1.maven.org/maven2/$cleanPath/"
+        val html = cache.getIfFresh("mc_dir:$url", 60 * 60 * 1000L) ?: http.get(url)?.also {
+            cache.put("mc_dir:$url", it)
+        } ?: return emptyList()
+
+        return dirHrefRegex.findAll(html)
+            .map { it.groupValues[1] }
+            .filter { it != ".." && it != "." }
+            .distinct()
+            .toList()
+    }
+
+    private fun solrSearch(rawQuery: String, limit: Int): List<ArtifactCoordinate> {
+        return solrSearchWithTimestamp(rawQuery, limit).map { it.first }
+    }
+
+    private fun solrSearchWithTimestamp(rawQuery: String, rows: Int): List<Pair<ArtifactCoordinate, Long>> {
+        val url = "https://search.maven.org/solrsearch/select?q=${urlEncode(rawQuery)}&rows=$rows&wt=json"
+        val body = cache.getIfFresh("mc_search_v2:$url", 15 * 60 * 1000L) ?: http.get(url)?.also {
+            cache.put("mc_search_v2:$url", it)
         } ?: return emptyList()
 
         return runCatching {
@@ -94,12 +211,9 @@ class MavenCentralClient(
                 val g = obj.get("g")?.asString ?: return@mapNotNull null
                 val a = obj.get("a")?.asString ?: return@mapNotNull null
                 val v = obj.get("latestVersion")?.asString ?: return@mapNotNull null
+                val ts = obj.get("timestamp")?.asLong ?: 0L
                 val packaging = obj.get("p")?.asString?.lowercase()
-                val kind = when {
-                    a.endsWith("-bom") || a == "bom" || (packaging == "pom" && a.contains("bom")) -> ArtifactKind.BOM
-                    a.endsWith(".gradle.plugin") -> ArtifactKind.GRADLE_PLUGIN
-                    else -> ArtifactKind.LIBRARY
-                }
+                val kind = classifyKind(a, packaging)
                 val pluginId = if (kind == ArtifactKind.GRADLE_PLUGIN) a.removeSuffix(".gradle.plugin") else null
                 ArtifactCoordinate(
                     groupId = g,
@@ -109,9 +223,15 @@ class MavenCentralClient(
                     repoSource = RepoSource.MAVEN_CENTRAL,
                     kind = kind,
                     pluginId = pluginId
-                )
+                ) to ts
             }
         }.getOrElse { emptyList() }
+    }
+
+    private fun classifyKind(artifactId: String, packaging: String?): ArtifactKind = when {
+        artifactId.endsWith("-bom") || artifactId == "bom" || (packaging == "pom" && artifactId.contains("bom")) -> ArtifactKind.BOM
+        artifactId.endsWith(".gradle.plugin") -> ArtifactKind.GRADLE_PLUGIN
+        else -> ArtifactKind.LIBRARY
     }
 
     fun fetchVersions(groupId: String, artifactId: String): List<String> {
