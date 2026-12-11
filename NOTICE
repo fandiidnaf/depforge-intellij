@@ -1,0 +1,6 @@
+DepForge for Android Studio / IntelliJ IDEA
+Copyright 2026 fandiidnaf
+
+Licensed under the Apache License, Version 2.0.
+This plugin queries public Maven/Gradle repository metadata directly from the user's IDE
+(Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and configured project repositories).
