@@ -1,5 +1,6 @@
 package dev.fandiidnaf.depforge.repo
 
+import dev.fandiidnaf.depforge.model.ArtifactCoordinate
 import dev.fandiidnaf.depforge.model.ArtifactKind
 import dev.fandiidnaf.depforge.model.RepoSource
 import org.junit.Assert.assertEquals
@@ -171,5 +172,41 @@ class FederatedSearchAndParsersTest {
         assertEquals(VersionBump.PATCH, VersionComparator.classifyBump("2.0.1", "2.0.2"))
         assertEquals(VersionBump.MINOR, VersionComparator.classifyBump("2.0.2", "2.1.0"))
         assertEquals(VersionBump.MAJOR, VersionComparator.classifyBump("2.1.0", "3.0.0"))
+    }
+
+    @Test
+    fun `detects companion gradle plugin for google-services artifact on Google Maven`() {
+        val responses = mapOf(
+            "https://dl.google.com/dl/android/maven2/master-index.xml" to """
+                <metadata>
+                  <com.google.gms/>
+                  <com.google.gms.google-services/>
+                </metadata>
+            """.trimIndent(),
+            "https://dl.google.com/dl/android/maven2/com/google/gms/group-index.xml" to """
+                <com.google.gms>
+                  <google-services versions="4.4.2"/>
+                </com.google.gms>
+            """.trimIndent(),
+            "https://dl.google.com/dl/android/maven2/com/google/gms/google-services/group-index.xml" to """
+                <com.google.gms.google-services>
+                  <com.google.gms.google-services.gradle.plugin versions="4.4.2"/>
+                </com.google.gms.google-services>
+            """.trimIndent()
+        )
+        val fakeTransport = object : HttpTransport {
+            override fun get(url: String, headers: Map<String, String>): String? = responses[url]
+        }
+        val service = FederatedSearchService(fakeTransport, DiskCache(tempFolder.newFolder("gcache")))
+        val companion = service.detectCompanionPluginId(
+            ArtifactCoordinate(
+                groupId = "com.google.gms",
+                artifactId = "google-services",
+                latestVersion = "4.4.2",
+                repoSource = RepoSource.GOOGLE_MAVEN,
+                kind = ArtifactKind.LIBRARY
+            )
+        )
+        assertEquals("com.google.gms.google-services", companion)
     }
 }

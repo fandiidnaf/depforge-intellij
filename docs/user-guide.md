@@ -16,7 +16,7 @@
 2. **Scope Filter**: Narrow results to `All`, `Libraries`, `Plugins`, or `BOMs`.
 3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`). For KMP modules, DepForge inspects the selected artifact's live `.module` metadata and automatically suggests the matching **Source Set** (`commonMain`, `androidMain`, `iosMain`, `commonTest`), while leaving you free to override it.
 4. **Review Detail Tabs**:
-   - **Options**: Toggle plugin 2-file placement (`Declare in root (apply false)` + `Apply in target module`), check BOM managed members (inserted via `platform(...)` with versionless catalog entries), or view detected KMP targets.
+   - **Options**: Edit the **TOML Alias** or pick/reuse an existing **Version Key** from `libs.versions.toml` with live validation (errors block invalid/colliding names immediately). When selecting a Gradle plugin or plugin companion artifact (such as `com.google.gms:google-services`), toggle `Install as Gradle Plugin`, `Declare in root (apply false)`, and `Apply in target module`, or select BOM managed members.
    - **Docs**: POM description, KMP targets, license, clickable homepage/GitHub links, and README excerpt.
    - **Tree**: Pre-install POM transitive dependency tree.
 5. Click **Preview & Add** to inspect the exact multi-file diff before writing.
