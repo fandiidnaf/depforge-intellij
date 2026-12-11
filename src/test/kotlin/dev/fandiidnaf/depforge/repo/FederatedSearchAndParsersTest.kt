@@ -108,20 +108,32 @@ class FederatedSearchAndParsersTest {
     @Test
     fun `federated search queries live repositories directly and deduplicates plugin markers`() {
         val responses = mapOf(
-            "https://search.maven.org/solrsearch/select?q=sqldelight&rows=25&wt=json" to """
+            "https://search.maven.org/solrsearch/select?q=sqldelight&rows=30&wt=json" to """
                 {
                   "response": {
                     "docs": [
-                      { "g": "app.cash.sqldelight", "a": "runtime", "latestVersion": "2.0.2", "p": "jar" },
-                      { "g": "app.cash.sqldelight", "a": "android-driver", "latestVersion": "2.0.2", "p": "jar" },
-                      { "g": "app.cash.sqldelight", "a": "app.cash.sqldelight.gradle.plugin", "latestVersion": "2.0.2", "p": "pom" }
+                      { "g": "app.cash.sqldelight", "a": "app.cash.sqldelight.gradle.plugin", "latestVersion": "2.1.0", "p": "pom", "timestamp": 1747413945884 }
                     ]
                   }
                 }
             """.trimIndent(),
-            "https://plugins.gradle.org/m2/app/cash/sqldelight/app.cash.sqldelight.gradle.plugin/maven-metadata.xml" to """
-                <metadata><versioning><versions><version>2.0.2</version></versions></versioning></metadata>
+            "https://repo1.maven.org/maven2/app/cash/" to """
+                <a href="sqldelight/">sqldelight/</a>
             """.trimIndent(),
+            "https://repo1.maven.org/maven2/app/cash/sqldelight/" to """
+                <a href="runtime/">runtime/</a>
+                <a href="runtime-iosarm64/">runtime-iosarm64/</a>
+                <a href="android-driver/">android-driver/</a>
+                <a href="app.cash.sqldelight.gradle.plugin/">app.cash.sqldelight.gradle.plugin/</a>
+            """.trimIndent(),
+            "https://repo1.maven.org/maven2/app/cash/sqldelight/runtime/maven-metadata.xml" to
+                "<metadata><versioning><versions><version>2.1.0</version></versions></versioning></metadata>",
+            "https://repo1.maven.org/maven2/app/cash/sqldelight/android-driver/maven-metadata.xml" to
+                "<metadata><versioning><versions><version>2.1.0</version></versions></versioning></metadata>",
+            "https://repo1.maven.org/maven2/app/cash/sqldelight/app.cash.sqldelight.gradle.plugin/maven-metadata.xml" to
+                "<metadata><versioning><versions><version>2.1.0</version></versions></versioning></metadata>",
+            "https://plugins.gradle.org/m2/app/cash/sqldelight/app.cash.sqldelight.gradle.plugin/maven-metadata.xml" to
+                "<metadata><versioning><versions><version>2.1.0</version></versions></versioning></metadata>",
             "https://plugins.gradle.org/search?term=sqldelight" to """
                 <a href="/plugin/app.cash.sqldelight">SQLDelight</a>
             """.trimIndent(),
@@ -133,12 +145,23 @@ class FederatedSearchAndParsersTest {
         }
 
         val service = FederatedSearchService(fakeTransport, DiskCache(tempFolder.newFolder("cache")))
-        val results = service.search("sqldelight")
 
-        assertTrue(results.any { it.coordinate == "app.cash.sqldelight:runtime" && it.repoSource == RepoSource.MAVEN_CENTRAL })
-        assertTrue(results.any { it.coordinate == "app.cash.sqldelight:android-driver" })
-        val plugins = results.filter { it.kind == ArtifactKind.GRADLE_PLUGIN && it.pluginId == "app.cash.sqldelight" }
+        // Keyword search expands group on repo1 and filters out KMP leaf runtime-iosarm64
+        val keywordResults = service.search("sqldelight")
+        assertTrue(keywordResults.any { it.coordinate == "app.cash.sqldelight:runtime" && it.repoSource == RepoSource.MAVEN_CENTRAL })
+        assertTrue(keywordResults.any { it.coordinate == "app.cash.sqldelight:android-driver" })
+        assertTrue(keywordResults.none { it.artifactId == "runtime-iosarm64" })
+        val plugins = keywordResults.filter { it.kind == ArtifactKind.GRADLE_PLUGIN && it.pluginId == "app.cash.sqldelight" }
         assertEquals(1, plugins.size)
+
+        // Exact & partial dotted ID search
+        val exactIdResults = service.search("app.cash.sqldelight")
+        assertTrue(exactIdResults.any { it.coordinate == "app.cash.sqldelight:runtime" })
+        val partialIdResults = service.search("app.cash.sql")
+        assertTrue(partialIdResults.any { it.coordinate == "app.cash.sqldelight:android-driver" })
+        val coordFilterResults = service.search("app.cash.sqldelight:driver")
+        assertTrue(coordFilterResults.any { it.coordinate == "app.cash.sqldelight:android-driver" })
+        assertTrue(coordFilterResults.none { it.artifactId == "runtime" })
     }
 
     @Test

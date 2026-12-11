@@ -12,7 +12,7 @@
 
 ## 1. `Forge` Tab — Search, Configure, & Add
 
-1. **Search**: Enter a keyword (`sqldelight`, `ktor`, `koin`, `room`, `compose-bom`), exact Maven coordinate (`group:artifact`), or Gradle plugin ID (`app.cash.sqldelight`), or click one of the quick examples (`Try: sqldelight · ktor · koin · room · compose-bom`).
+1. **Search**: Enter a keyword (`sqldelight`, `ktor`, `koin`), group/plugin ID (`app.cash.sqldelight` or prefix `app.cash.sql`), or coordinate (`group:artifact` or `group:partial`).
 2. **Scope Filter**: Narrow results to `All`, `Libraries`, `Plugins`, or `BOMs`.
 3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`). For KMP modules, DepForge inspects the selected artifact's live `.module` metadata and automatically suggests the matching **Source Set** (`commonMain`, `androidMain`, `iosMain`, `commonTest`), while leaving you free to override it.
 4. **Review Detail Tabs**:
