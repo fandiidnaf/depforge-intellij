@@ -352,6 +352,7 @@ class GoogleMavenClient(
                         artifact.endsWith(".gradle.plugin") -> ArtifactKind.GRADLE_PLUGIN
                         else -> ArtifactKind.LIBRARY
                     }
+                    val pluginId = if (kind == ArtifactKind.GRADLE_PLUGIN) artifact.removeSuffix(".gradle.plugin") else null
                     results.add(
                         ArtifactCoordinate(
                             groupId = group,
@@ -359,7 +360,8 @@ class GoogleMavenClient(
                             latestVersion = versions.firstOrNull { !VersionComparator.isPreRelease(it) } ?: versions.first(),
                             versions = versions,
                             repoSource = RepoSource.GOOGLE_MAVEN,
-                            kind = kind
+                            kind = kind,
+                            pluginId = pluginId
                         )
                     )
                     if (results.size >= limit) return results
@@ -383,6 +385,27 @@ class GoogleMavenClient(
             cache.put("gmaven_mod:$url", it)
         } ?: return null
         return ModuleMetadataParser.parse(json)
+    }
+
+    /**
+     * Checks if a Google Maven library artifact (such as `com.google.gms:google-services`)
+     * also publishes a corresponding Gradle plugin marker (`com.google.gms.google-services`).
+     */
+    fun findCompanionPluginId(groupId: String, artifactId: String): String? {
+        val groups = listGroups()
+        val dottedCandidate = "$groupId.$artifactId"
+        if (dottedCandidate in groups) {
+            val artifacts = fetchGroupArtifacts(dottedCandidate)
+            if (artifacts.keys.any { it == "$dottedCandidate.gradle.plugin" }) {
+                return dottedCandidate
+            }
+        }
+        val sameGroupArtifacts = fetchGroupArtifacts(groupId)
+        val sameGroupMarker = "$artifactId.gradle.plugin"
+        if (sameGroupArtifacts.containsKey(sameGroupMarker)) {
+            return artifactId
+        }
+        return null
     }
 }
 

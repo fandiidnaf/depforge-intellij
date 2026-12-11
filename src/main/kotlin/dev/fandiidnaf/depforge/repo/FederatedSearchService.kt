@@ -150,6 +150,20 @@ class FederatedSearchService(
         else versions.firstOrNull { !VersionComparator.isPreRelease(it) } ?: versions.first()
     }
 
+    fun detectCompanionPluginId(artifact: ArtifactCoordinate): String? {
+        if (artifact.kind == ArtifactKind.GRADLE_PLUGIN && artifact.pluginId != null) {
+            return artifact.pluginId
+        }
+        if (artifact.repoSource == RepoSource.GOOGLE_MAVEN) {
+            googleMaven.findCompanionPluginId(artifact.groupId, artifact.artifactId)?.let { return it }
+        }
+        val dotted = "${artifact.groupId}.${artifact.artifactId}"
+        if (pluginPortal.fetchPluginVersions(dotted).isNotEmpty()) {
+            return dotted
+        }
+        return null
+    }
+
     private fun scoreMatch(item: ArtifactCoordinate, query: String): Int {
         val q = query.lowercase()
         val coord = item.coordinate.lowercase()
