@@ -4,22 +4,8 @@ import dev.fandiidnaf.depforge.model.ArtifactCoordinate
 import dev.fandiidnaf.depforge.model.ArtifactKind
 import dev.fandiidnaf.depforge.model.CustomMavenRepo
 import dev.fandiidnaf.depforge.model.RepoSource
-import dev.fandiidnaf.depforge.recipes.SmartRecipe
-import dev.fandiidnaf.depforge.recipes.SmartRecipeCatalog
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
-
-data class FederatedSearchResult(
-    val recipes: List<ResolvedRecipeMatch>,
-    val artifacts: List<ArtifactCoordinate>
-)
-
-data class ResolvedRecipeMatch(
-    val recipe: SmartRecipe,
-    val resolvedPrimaryVersion: String?,
-    val resolvedPluginVersions: Map<String, String>,
-    val availableVersions: List<String>
-)
 
 class FederatedSearchService(
     private val http: HttpTransport = DefaultHttpTransport(),
@@ -31,29 +17,23 @@ class FederatedSearchService(
     val jitPack = JitPackClient(http, cache)
     val customMaven = CustomMavenClient(http, cache)
 
-    private val pool = Executors.newFixedThreadPool(5)
+    private val pool = Executors.newFixedThreadPool(4)
 
     fun search(
         query: String,
         customRepos: List<CustomMavenRepo> = emptyList(),
         includePreReleases: Boolean = false
-    ): FederatedSearchResult {
+    ): List<ArtifactCoordinate> {
         val trimmed = query.trim()
         if (trimmed.isBlank()) {
-            return FederatedSearchResult(emptyList(), emptyList())
+            return emptyList()
         }
 
-        val recipeFuture = pool.submit(Callable {
-            SmartRecipeCatalog.search(trimmed).map { recipe ->
-                resolveRecipeLive(recipe, includePreReleases)
-            }
-        })
         val mcFuture = pool.submit(Callable { mavenCentral.search(trimmed, limit = 25) })
         val gmFuture = pool.submit(Callable { googleMaven.search(trimmed, limit = 25) })
         val gppFuture = pool.submit(Callable { pluginPortal.search(trimmed, limit = 10) })
         val jpFuture = pool.submit(Callable { jitPack.search(trimmed, limit = 5) })
 
-        val recipes = runCatching { recipeFuture.get() }.getOrElse { emptyList() }
         val combined = mutableListOf<ArtifactCoordinate>()
         runCatching { combined.addAll(mcFuture.get()) }
         runCatching { combined.addAll(gmFuture.get()) }
@@ -99,10 +79,7 @@ class FederatedSearchService(
             deduped.putIfAbsent(key, item)
         }
 
-        return FederatedSearchResult(
-            recipes = recipes,
-            artifacts = deduped.values.toList()
-        )
+        return deduped.values.toList()
     }
 
     fun fetchAllVersions(
@@ -165,30 +142,6 @@ class FederatedSearchService(
             else -> mavenCentral.fetchModuleMetadata(groupId, artifactId, version)
                 ?: googleMaven.fetchModuleMetadata(groupId, artifactId, version)
         }
-    }
-
-    private fun resolveRecipeLive(recipe: SmartRecipe, includePreReleases: Boolean): ResolvedRecipeMatch {
-        val primary = recipe.artifacts.firstOrNull()
-        val versions = if (primary != null) {
-            fetchAllVersions(primary.groupId, primary.artifactId)
-        } else {
-            emptyList()
-        }
-        val primaryVer = pickLatest(versions, includePreReleases)
-        val pluginVers = linkedMapOf<String, String>()
-        recipe.plugins.forEach { p ->
-            val pVers = pluginPortal.fetchPluginVersions(p.pluginId)
-            val chosen = pickLatest(pVers, includePreReleases) ?: primaryVer
-            if (chosen != null) {
-                pluginVers[p.pluginId] = chosen
-            }
-        }
-        return ResolvedRecipeMatch(
-            recipe = recipe,
-            resolvedPrimaryVersion = primaryVer,
-            resolvedPluginVersions = pluginVers,
-            availableVersions = versions
-        )
     }
 
     fun pickLatest(versions: List<String>, includePreReleases: Boolean): String? {

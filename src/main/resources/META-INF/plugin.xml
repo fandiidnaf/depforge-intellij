@@ -18,7 +18,7 @@
         <ul>
             <li>Initial public release of DepForge.</li>
             <li>Federated search across Maven Central, Google Maven, Gradle Plugin Portal, JitPack, and project custom repositories.</li>
-            <li>Bundled smart recipes + Gradle Module Metadata (<code>.module</code>) KMP source-set mapping.</li>
+            <li>Dynamic Gradle Module Metadata (<code>.module</code>) &amp; <code>.pom</code> inspection for automatic KMP source-set suggestion.</li>
             <li>2-file Gradle plugin insertion (root <code>apply false</code> + module apply), BOM <code>platform()</code> handling, and diff preview.</li>
             <li>Alphabetical (A–Z) and category-grouped organizer for <code>libs.versions.toml</code> and <code>build.gradle(.kts)</code>.</li>
             <li>Central update scanner and hybrid dependency tree inspector.</li>

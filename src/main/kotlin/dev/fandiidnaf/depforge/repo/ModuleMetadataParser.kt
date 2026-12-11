@@ -76,4 +76,38 @@ object ModuleMetadataParser {
             )
         }.getOrElse { ModuleMetadataInfo(hasGradleMetadata = false) }
     }
+
+    /**
+     * Suggests the best matching KMP source set declared in the target module based on
+     * live `.module` metadata (and artifact naming fallback when `.module` is absent).
+     */
+    fun suggestSourceSet(
+        moduleSourceSets: List<String>,
+        moduleMeta: ModuleMetadataInfo?,
+        artifactId: String
+    ): String? {
+        if (moduleSourceSets.isEmpty()) return null
+        val lower = artifactId.lowercase()
+        val isTest = lower.endsWith("-test") || lower.contains("junit") || lower.contains("mockk") ||
+            lower.contains("turbine") || lower.contains("kotest") || lower.contains("truth")
+        if (isTest && "commonTest" in moduleSourceSets) return "commonTest"
+
+        val targets = moduleMeta?.kmpTargets.orEmpty()
+        if (targets.isNotEmpty()) {
+            if ("commonMain" in targets && "commonMain" in moduleSourceSets) return "commonMain"
+            for (t in listOf("androidMain", "iosMain", "jvmMain", "jsMain", "wasmJsMain", "nativeMain")) {
+                if (t in targets && t in moduleSourceSets) return t
+            }
+        }
+
+        return when {
+            (lower.contains("android") || lower.endsWith("-ktx")) && "androidMain" in moduleSourceSets -> "androidMain"
+            (lower.contains("ios") || lower.contains("darwin") || lower.contains("native")) && "iosMain" in moduleSourceSets -> "iosMain"
+            (lower.contains("jvm") || lower.contains("sqlite-driver") || lower.contains("desktop")) && "jvmMain" in moduleSourceSets -> "jvmMain"
+            lower.contains("wasm") && "wasmJsMain" in moduleSourceSets -> "wasmJsMain"
+            lower.contains("-js") && "jsMain" in moduleSourceSets -> "jsMain"
+            "commonMain" in moduleSourceSets -> "commonMain"
+            else -> moduleSourceSets.firstOrNull()
+        }
+    }
 }

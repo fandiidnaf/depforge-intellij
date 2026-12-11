@@ -28,9 +28,7 @@ import dev.fandiidnaf.depforge.model.ModuleInfo
 import dev.fandiidnaf.depforge.model.ModuleType
 import dev.fandiidnaf.depforge.model.ProjectSnapshot
 import dev.fandiidnaf.depforge.model.SortMode
-import dev.fandiidnaf.depforge.recipes.RecipeArtifact
-import dev.fandiidnaf.depforge.recipes.RecipePlugin
-import dev.fandiidnaf.depforge.repo.ResolvedRecipeMatch
+import dev.fandiidnaf.depforge.repo.ModuleMetadataParser
 import dev.fandiidnaf.depforge.service.DepForgeProjectService
 import dev.fandiidnaf.depforge.settings.DepForgeSettings
 import dev.fandiidnaf.depforge.tree.DependencyTreeNode
@@ -64,15 +62,9 @@ import javax.swing.tree.DefaultTreeModel
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
-    RECIPES("Recipes"),
     LIBRARIES("Libraries"),
     PLUGINS("Plugins"),
     BOMS("BOMs")
-}
-
-private sealed class SearchListItem {
-    data class RecipeItem(val match: ResolvedRecipeMatch) : SearchListItem()
-    data class ArtifactItem(val artifact: ArtifactCoordinate) : SearchListItem()
 }
 
 class SearchAndAddPanel(
@@ -111,8 +103,8 @@ class SearchAndAddPanel(
 
     private val listCardLayout = CardLayout()
     private val listCardPanel = JPanel(listCardLayout)
-    private val allSearchItems = mutableListOf<SearchListItem>()
-    private val resultsModel = DefaultListModel<SearchListItem>()
+    private var allSearchItems: List<ArtifactCoordinate> = emptyList()
+    private val resultsModel = DefaultListModel<ArtifactCoordinate>()
     private val resultsList = JBList(resultsModel)
 
     private val detailTitleLabel = JBLabel("No selection").apply {
@@ -143,9 +135,7 @@ class SearchAndAddPanel(
     private val addButton = JButton("Preview & Add").apply { isEnabled = false }
 
     private var snapshot: ProjectSnapshot = service.getSnapshot()
-    private var selectedItem: SearchListItem? = null
-    private val recipePluginCheckboxes = mutableListOf<Pair<RecipePlugin, JBCheckBox>>()
-    private val recipeArtifactCheckboxes = mutableListOf<Pair<RecipeArtifact, JBCheckBox>>()
+    private var selectedArtifact: ArtifactCoordinate? = null
     private val bomMemberCheckboxes = mutableListOf<Pair<BomMember, JBCheckBox>>()
 
     init {
@@ -177,7 +167,7 @@ class SearchAndAddPanel(
         controlsRow.add(constraintsLabel)
         north.add(controlsRow)
 
-        // Row 3: Compact target selectors (Module, Source Set, Config)
+        // Row 3: Compact target selectors (clean module name only)
         val targetPanel = JPanel(GridBagLayout()).apply {
             isOpaque = false
             border = JBUI.Borders.empty(0, 0, 4, 0)
@@ -190,8 +180,7 @@ class SearchAndAddPanel(
         moduleCombo.renderer = object : ColoredListCellRenderer<ModuleInfo>() {
             override fun customizeCellRenderer(list: JList<out ModuleInfo>, value: ModuleInfo?, index: Int, selected: Boolean, hasFocus: Boolean) {
                 if (value == null) return
-                append(value.gradlePath, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
-                append(" (${value.type.badge})", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                append(value.gradlePath, SimpleTextAttributes.REGULAR_ATTRIBUTES)
             }
         }
         gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.0
@@ -240,7 +229,7 @@ class SearchAndAddPanel(
         detailTabs.addTab("Tree", JBScrollPane(preInstallTree).apply { verticalScrollBar.unitIncrement = 16 })
         detailPanel.add(detailTabs, BorderLayout.CENTER)
 
-        val splitter = JBSplitter(true, 0.42f).apply {
+        val splitter = JBSplitter(true, 0.44f).apply {
             firstComponent = listCardPanel
             secondComponent = detailPanel
         }
@@ -294,11 +283,12 @@ class SearchAndAddPanel(
         refreshProjectButton.addActionListener { reloadProjectSnapshot(force = true) }
         moduleCombo.addActionListener { updateSourceSetCombo() }
         resultsList.addListSelectionListener {
-            if (!it.valueIsAdjusting) onResultSelected(resultsList.selectedValue)
+            if (!it.valueIsAdjusting) onArtifactSelected(resultsList.selectedValue)
         }
         versionCombo.addActionListener {
+            val art = selectedArtifact ?: return@addActionListener
             val ver = versionCombo.selectedItem as? String ?: return@addActionListener
-            refreshCompatibilityAndMetadataForSelectedVersion(ver)
+            loadDocsAndTreeAsync(art, ver)
         }
         addButton.addActionListener { previewAndApplyCurrentItem() }
     }
@@ -316,7 +306,7 @@ class SearchAndAddPanel(
             c.gradleVersion?.let { "Gradle $it" },
             c.compileSdk?.let { "SDK $it" }
         )
-        constraintsLabel.text = if (parts.isEmpty()) "No Gradle constraints detected" else parts.joinToString(" · ")
+        constraintsLabel.text = if (parts.isEmpty()) "No constraints detected" else parts.joinToString(" · ")
     }
 
     private fun updateSourceSetCombo() {
@@ -340,15 +330,13 @@ class SearchAndAddPanel(
         searchButton.text = "Searching..."
 
         ApplicationManager.getApplication().executeOnPooledThread {
-            val res = service.searchService.search(
+            val results = service.searchService.search(
                 query = q,
                 customRepos = snapshot.customRepositories,
                 includePreReleases = preReleaseCheckbox.isSelected
             )
             SwingUtilities.invokeLater {
-                allSearchItems.clear()
-                res.recipes.forEach { allSearchItems.add(SearchListItem.RecipeItem(it)) }
-                res.artifacts.forEach { allSearchItems.add(SearchListItem.ArtifactItem(it)) }
+                allSearchItems = results
                 applyScopeFilter()
                 listCardLayout.show(listCardPanel, "RESULTS")
                 searchButton.isEnabled = true
@@ -360,15 +348,12 @@ class SearchAndAddPanel(
     private fun applyScopeFilter() {
         val scope = scopeCombo.selectedItem as? SearchScope ?: SearchScope.ALL
         resultsModel.clear()
-        allSearchItems.filter { item ->
+        allSearchItems.filter { art ->
             when (scope) {
                 SearchScope.ALL -> true
-                SearchScope.RECIPES -> item is SearchListItem.RecipeItem
-                SearchScope.LIBRARIES -> item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.LIBRARY
-                SearchScope.PLUGINS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.GRADLE_PLUGIN) ||
-                    (item is SearchListItem.RecipeItem && item.match.recipe.plugins.isNotEmpty())
-                SearchScope.BOMS -> (item is SearchListItem.ArtifactItem && item.artifact.kind == ArtifactKind.BOM) ||
-                    (item is SearchListItem.RecipeItem && item.match.recipe.artifacts.any { it.isBom })
+                SearchScope.LIBRARIES -> art.kind == ArtifactKind.LIBRARY
+                SearchScope.PLUGINS -> art.kind == ArtifactKind.GRADLE_PLUGIN
+                SearchScope.BOMS -> art.kind == ArtifactKind.BOM
             }
         }.forEach(resultsModel::addElement)
 
@@ -377,100 +362,46 @@ class SearchAndAddPanel(
         }
     }
 
-    private fun onResultSelected(item: SearchListItem?) {
-        selectedItem = item
-        recipePluginCheckboxes.clear()
-        recipeArtifactCheckboxes.clear()
+    private fun onArtifactSelected(art: ArtifactCoordinate?) {
+        selectedArtifact = art
         bomMemberCheckboxes.clear()
         optionsPanel.removeAll()
 
-        if (item == null) {
+        if (art == null) {
             addButton.isEnabled = false
             detailTitleLabel.text = "No selection"
             compatLabel.text = ""
             return
         }
         addButton.isEnabled = true
+        detailTitleLabel.text = art.pluginId ?: art.artifactId
 
-        when (item) {
-            is SearchListItem.RecipeItem -> {
-                val recipe = item.match.recipe
-                detailTitleLabel.text = recipe.name
-                val versions = item.match.availableVersions.ifEmpty { listOfNotNull(item.match.resolvedPrimaryVersion) }
-                versionCombo.model = DefaultComboBoxModel(versions.toTypedArray())
-                item.match.resolvedPrimaryVersion?.let { versionCombo.selectedItem = it }
+        versionCombo.model = DefaultComboBoxModel(art.versions.ifEmpty { listOf(art.latestVersion) }.toTypedArray())
+        versionCombo.selectedItem = art.latestVersion
 
-                if (recipe.plugins.isNotEmpty()) {
-                    optionsPanel.add(sectionHeader("Plugins"))
-                    optionsPanel.add(pluginPolicyRow)
-                    recipe.plugins.forEach { plugin ->
-                        val cb = JBCheckBox("${plugin.pluginId} (${plugin.alias})", plugin.applyByDefault).apply {
-                            alignmentX = LEFT_ALIGNMENT
-                        }
-                        recipePluginCheckboxes.add(plugin to cb)
-                        optionsPanel.add(cb)
-                    }
-                    optionsPanel.add(Box.createVerticalStrut(6))
-                }
-
-                optionsPanel.add(sectionHeader("Artifacts"))
-                recipe.artifacts.forEach { art ->
-                    val label = "${art.groupId}:${art.artifactId} [${art.kmpSourceSet} · ${art.defaultConfiguration}]"
-                    val cb = JBCheckBox(label, art.requiredByDefault).apply {
-                        alignmentX = LEFT_ALIGNMENT
-                    }
-                    recipeArtifactCheckboxes.add(art to cb)
-                    optionsPanel.add(cb)
-                }
-
-                val first = recipe.artifacts.firstOrNull()
-                if (first != null && item.match.resolvedPrimaryVersion != null) {
-                    loadDocsAndTreeAsync(
-                        ArtifactCoordinate(first.groupId, first.artifactId, item.match.resolvedPrimaryVersion),
-                        item.match.resolvedPrimaryVersion
-                    )
-                }
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val allVers = service.searchService.fetchAllVersions(
+                groupId = art.groupId,
+                artifactId = art.artifactId,
+                preferredSource = art.repoSource,
+                pluginId = art.pluginId,
+                customRepos = snapshot.customRepositories
+            )
+            val best = if (art.pluginId == "com.google.devtools.ksp") {
+                CompatibilityEngine.suggestKspVersion(snapshot.constraints.kotlinVersion, allVers, preReleaseCheckbox.isSelected)
+                    ?: art.latestVersion
+            } else {
+                CompatibilityEngine.selectBestVersion(allVers, snapshot.constraints, preReleaseCheckbox.isSelected)
+                    ?: art.latestVersion
             }
-            is SearchListItem.ArtifactItem -> {
-                val art = item.artifact
-                detailTitleLabel.text = art.pluginId ?: art.artifactId
-
-                versionCombo.model = DefaultComboBoxModel(art.versions.ifEmpty { listOf(art.latestVersion) }.toTypedArray())
-                versionCombo.selectedItem = art.latestVersion
-
-                ApplicationManager.getApplication().executeOnPooledThread {
-                    val allVers = service.searchService.fetchAllVersions(
-                        groupId = art.groupId,
-                        artifactId = art.artifactId,
-                        preferredSource = art.repoSource,
-                        pluginId = art.pluginId,
-                        customRepos = snapshot.customRepositories
-                    )
-                    val best = CompatibilityEngine.selectBestVersion(allVers, snapshot.constraints, preReleaseCheckbox.isSelected)
-                        ?: art.latestVersion
-                    SwingUtilities.invokeLater {
-                        if (selectedItem == item && allVers.isNotEmpty()) {
-                            versionCombo.model = DefaultComboBoxModel(allVers.toTypedArray())
-                            versionCombo.selectedItem = best
-                        }
-                    }
+            SwingUtilities.invokeLater {
+                if (selectedArtifact == art && allVers.isNotEmpty()) {
+                    versionCombo.model = DefaultComboBoxModel(allVers.toTypedArray())
+                    versionCombo.selectedItem = best
                 }
-                loadDocsAndTreeAsync(art, art.latestVersion)
             }
         }
-        optionsPanel.revalidate()
-        optionsPanel.repaint()
-    }
-
-    private fun refreshCompatibilityAndMetadataForSelectedVersion(version: String) {
-        when (val item = selectedItem) {
-            is SearchListItem.ArtifactItem -> loadDocsAndTreeAsync(item.artifact, version)
-            is SearchListItem.RecipeItem -> {
-                val first = item.match.recipe.artifacts.firstOrNull() ?: return
-                loadDocsAndTreeAsync(ArtifactCoordinate(first.groupId, first.artifactId, version), version)
-            }
-            null -> Unit
-        }
+        loadDocsAndTreeAsync(art, art.latestVersion)
     }
 
     private fun loadDocsAndTreeAsync(artifact: ArtifactCoordinate, version: String) {
@@ -487,6 +418,16 @@ class SearchAndAddPanel(
             val treeRoot = service.treeService.buildRemoteTransitiveTree(artifact.groupId, artifact.artifactId, version, artifact.repoSource)
 
             SwingUtilities.invokeLater {
+                if (selectedArtifact != artifact) return@invokeLater
+
+                // Auto-suggest KMP source set from real .module metadata & module .kts sourceSets
+                val targetMod = moduleCombo.selectedItem as? ModuleInfo
+                if (targetMod != null && targetMod.type == ModuleType.KMP && artifact.kind != ArtifactKind.GRADLE_PLUGIN) {
+                    ModuleMetadataParser.suggestSourceSet(targetMod.sourceSets, moduleMeta, artifact.artifactId)?.let { suggested ->
+                        sourceSetCombo.selectedItem = suggested
+                    }
+                }
+
                 when (eval.status) {
                     CompatibilityStatus.COMPATIBLE -> {
                         compatLabel.text = "Compatible"
@@ -502,29 +443,34 @@ class SearchAndAddPanel(
                     }
                 }
 
-                if (selectedItem is SearchListItem.ArtifactItem) {
-                    bomMemberCheckboxes.clear()
-                    optionsPanel.removeAll()
-                    if (artifact.kind == ArtifactKind.GRADLE_PLUGIN) {
-                        optionsPanel.add(sectionHeader("Gradle Plugin Scope"))
-                        optionsPanel.add(pluginPolicyRow)
-                    } else if (isBom && bomMembers.isNotEmpty()) {
-                        optionsPanel.add(sectionHeader("BOM Managed Libraries (versionless in TOML)"))
-                        bomMembers.take(40).forEach { member ->
-                            val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false).apply {
-                                alignmentX = LEFT_ALIGNMENT
-                            }
-                            bomMemberCheckboxes.add(member to cb)
-                            optionsPanel.add(cb)
+                bomMemberCheckboxes.clear()
+                optionsPanel.removeAll()
+                if (artifact.kind == ArtifactKind.GRADLE_PLUGIN) {
+                    optionsPanel.add(sectionHeader("Gradle Plugin Scope"))
+                    optionsPanel.add(pluginPolicyRow)
+                } else if (isBom && bomMembers.isNotEmpty()) {
+                    optionsPanel.add(sectionHeader("BOM Managed Libraries (versionless in TOML)"))
+                    bomMembers.take(40).forEach { member ->
+                        val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false).apply {
+                            alignmentX = LEFT_ALIGNMENT
                         }
-                    } else {
-                        optionsPanel.add(JBLabel("${artifact.pluginId ?: artifact.coordinate}:$version").apply {
+                        bomMemberCheckboxes.add(member to cb)
+                        optionsPanel.add(cb)
+                    }
+                } else {
+                    optionsPanel.add(JBLabel("${artifact.coordinate}:$version").apply {
+                        alignmentX = LEFT_ALIGNMENT
+                    })
+                    if (docs.kmpTargets.isNotEmpty()) {
+                        optionsPanel.add(Box.createVerticalStrut(4))
+                        optionsPanel.add(JBLabel("KMP targets (.module): ${docs.kmpTargets.joinToString(", ")}").apply {
+                            foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
                             alignmentX = LEFT_ALIGNMENT
                         })
                     }
-                    optionsPanel.revalidate()
-                    optionsPanel.repaint()
                 }
+                optionsPanel.revalidate()
+                optionsPanel.repaint()
 
                 docsPane.text = buildString {
                     append("<html><body style='font-family:sans-serif;padding:6px;'>")
@@ -552,132 +498,52 @@ class SearchAndAddPanel(
 
     private fun previewAndApplyCurrentItem() {
         val targetMod = moduleCombo.selectedItem as? ModuleInfo ?: return
+        val art = selectedArtifact ?: return
         val selectedVersion = (versionCombo.selectedItem as? String).orEmpty()
         if (selectedVersion.isBlank()) return
         val selectedSs = (sourceSetCombo.selectedItem as? String)?.takeIf { targetMod.type == ModuleType.KMP && it != "default" }
         val selectedCfg = configCombo.selectedItem as? String ?: "implementation"
         val sortMode = DepForgeSettings.getInstance().state.defaultSortMode
 
-        when (val item = selectedItem) {
-            is SearchListItem.RecipeItem -> {
-                val recipe = item.match.recipe
-                val selectedPlugins = recipePluginCheckboxes.filter { it.second.isSelected }.map { it.first }
-                val selectedArtifacts = recipeArtifactCheckboxes.filter { it.second.isSelected }.map { it.first }
-                val hasKsp = selectedPlugins.any { it.pluginId == "com.google.devtools.ksp" }
+        val plugins = mutableListOf<PlannedPluginInsert>()
+        val deps = mutableListOf<PlannedDependencyInsert>()
 
-                if (hasKsp && !snapshot.constraints.kotlinVersion.isNullOrBlank()) {
-                    addButton.isEnabled = false
-                    ApplicationManager.getApplication().executeOnPooledThread {
-                        val kspVers = service.searchService.pluginPortal.fetchPluginVersions("com.google.devtools.ksp")
-                        val suggested = CompatibilityEngine.suggestKspVersion(snapshot.constraints.kotlinVersion, kspVers, preReleaseCheckbox.isSelected)
-                        val plugins = selectedPlugins.map { p ->
-                            val ver = if (p.pluginId == "com.google.devtools.ksp" && suggested != null) suggested else {
-                                item.match.resolvedPluginVersions[p.pluginId] ?: selectedVersion
-                            }
-                            PlannedPluginInsert(
-                                pluginId = p.pluginId,
-                                version = ver,
-                                preferredAlias = p.alias,
-                                declareInRootApplyFalse = declareInRootCheckbox.isSelected,
-                                applyInTargetModule = applyInModuleCheckbox.isSelected
-                            )
-                        }
-                        val deps = selectedArtifacts.map { art ->
-                            PlannedDependencyInsert(
-                                groupId = art.groupId,
-                                artifactId = art.artifactId,
-                                version = if (art.isBomMember) null else selectedVersion,
-                                configuration = art.defaultConfiguration,
-                                targetSourceSet = if (targetMod.type == ModuleType.KMP) art.kmpSourceSet else null,
-                                isBomPlatform = art.isBom,
-                                isBomManagedMember = art.isBomMember,
-                                preferredAlias = art.alias,
-                                sharedVersionKey = recipe.versionGroupKey
-                            )
-                        }
-                        SwingUtilities.invokeLater {
-                            addButton.isEnabled = true
-                            executePlan(targetMod, plugins, deps, sortMode)
-                        }
-                    }
-                    return
-                }
-
-                val plugins = selectedPlugins.map { p ->
-                    PlannedPluginInsert(
-                        pluginId = p.pluginId,
-                        version = item.match.resolvedPluginVersions[p.pluginId] ?: selectedVersion,
-                        preferredAlias = p.alias,
-                        declareInRootApplyFalse = declareInRootCheckbox.isSelected,
-                        applyInTargetModule = applyInModuleCheckbox.isSelected
-                    )
-                }
-                val deps = selectedArtifacts.map { art ->
+        if (art.kind == ArtifactKind.GRADLE_PLUGIN && art.pluginId != null) {
+            plugins.add(
+                PlannedPluginInsert(
+                    pluginId = art.pluginId,
+                    version = selectedVersion,
+                    declareInRootApplyFalse = declareInRootCheckbox.isSelected,
+                    applyInTargetModule = applyInModuleCheckbox.isSelected
+                )
+            )
+        } else {
+            val isBom = art.kind == ArtifactKind.BOM || bomMemberCheckboxes.isNotEmpty()
+            deps.add(
+                PlannedDependencyInsert(
+                    groupId = art.groupId,
+                    artifactId = art.artifactId,
+                    version = selectedVersion,
+                    configuration = selectedCfg,
+                    targetSourceSet = selectedSs,
+                    isBomPlatform = isBom
+                )
+            )
+            bomMemberCheckboxes.filter { it.second.isSelected }.forEach { (member, _) ->
+                deps.add(
                     PlannedDependencyInsert(
-                        groupId = art.groupId,
-                        artifactId = art.artifactId,
-                        version = if (art.isBomMember) null else selectedVersion,
-                        configuration = art.defaultConfiguration,
-                        targetSourceSet = if (targetMod.type == ModuleType.KMP) art.kmpSourceSet else null,
-                        isBomPlatform = art.isBom,
-                        isBomManagedMember = art.isBomMember,
-                        preferredAlias = art.alias,
-                        sharedVersionKey = recipe.versionGroupKey
+                        groupId = member.groupId,
+                        artifactId = member.artifactId,
+                        version = null,
+                        configuration = member.defaultConfiguration,
+                        targetSourceSet = selectedSs,
+                        isBomManagedMember = true,
+                        preferredAlias = member.suggestedAlias
                     )
-                }
-                executePlan(targetMod, plugins, deps, sortMode)
+                )
             }
-            is SearchListItem.ArtifactItem -> {
-                val art = item.artifact
-                val plugins = mutableListOf<PlannedPluginInsert>()
-                val deps = mutableListOf<PlannedDependencyInsert>()
-                if (art.kind == ArtifactKind.GRADLE_PLUGIN && art.pluginId != null) {
-                    plugins.add(
-                        PlannedPluginInsert(
-                            pluginId = art.pluginId,
-                            version = selectedVersion,
-                            declareInRootApplyFalse = declareInRootCheckbox.isSelected,
-                            applyInTargetModule = applyInModuleCheckbox.isSelected
-                        )
-                    )
-                } else {
-                    val isBom = art.kind == ArtifactKind.BOM || bomMemberCheckboxes.isNotEmpty()
-                    deps.add(
-                        PlannedDependencyInsert(
-                            groupId = art.groupId,
-                            artifactId = art.artifactId,
-                            version = selectedVersion,
-                            configuration = selectedCfg,
-                            targetSourceSet = selectedSs,
-                            isBomPlatform = isBom
-                        )
-                    )
-                    bomMemberCheckboxes.filter { it.second.isSelected }.forEach { (member, _) ->
-                        deps.add(
-                            PlannedDependencyInsert(
-                                groupId = member.groupId,
-                                artifactId = member.artifactId,
-                                version = null,
-                                configuration = member.defaultConfiguration,
-                                targetSourceSet = selectedSs,
-                                isBomManagedMember = true,
-                                preferredAlias = member.suggestedAlias
-                            )
-                        )
-                    }
-                }
-                executePlan(targetMod, plugins, deps, sortMode)
-            }
-            null -> Unit
         }
-    }
 
-    private fun executePlan(
-        targetMod: ModuleInfo,
-        plugins: List<PlannedPluginInsert>,
-        deps: List<PlannedDependencyInsert>,
-        sortMode: SortMode
-    ) {
         val previews = InsertionPlanner.plan(
             InsertionPlanRequest(
                 snapshot = snapshot,
@@ -713,37 +579,25 @@ class SearchAndAddPanel(
         return swingNode
     }
 
-    private class CleanResultCellRenderer : ColoredListCellRenderer<SearchListItem>() {
+    private class CleanResultCellRenderer : ColoredListCellRenderer<ArtifactCoordinate>() {
         override fun customizeCellRenderer(
-            list: JList<out SearchListItem>,
-            value: SearchListItem?,
+            list: JList<out ArtifactCoordinate>,
+            value: ArtifactCoordinate?,
             index: Int,
             selected: Boolean,
             hasFocus: Boolean
         ) {
+            if (value == null) return
             border = JBUI.Borders.empty(4, 6)
-            when (value) {
-                is SearchListItem.RecipeItem -> {
-                    append(value.match.recipe.name, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
-                    value.match.resolvedPrimaryVersion?.let {
-                        append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-                    }
-                    append("  · Recipe", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
-                }
-                is SearchListItem.ArtifactItem -> {
-                    val a = value.artifact
-                    val primary = a.pluginId ?: a.artifactId
-                    append(primary, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
-                    append("  ${a.latestVersion}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-                    val tag = when (a.kind) {
-                        ArtifactKind.BOM -> "BOM"
-                        ArtifactKind.GRADLE_PLUGIN -> "Plugin"
-                        ArtifactKind.LIBRARY -> a.repoSource.displayName
-                    }
-                    append("  · ${a.groupId} ($tag)", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
-                }
-                null -> Unit
+            val primary = value.pluginId ?: value.artifactId
+            append(primary, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+            append("  ${value.latestVersion}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+            val tag = when (value.kind) {
+                ArtifactKind.BOM -> "BOM"
+                ArtifactKind.GRADLE_PLUGIN -> "Plugin"
+                ArtifactKind.LIBRARY -> value.repoSource.displayName
             }
+            append("  · ${value.groupId} ($tag)", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
         }
     }
 }
