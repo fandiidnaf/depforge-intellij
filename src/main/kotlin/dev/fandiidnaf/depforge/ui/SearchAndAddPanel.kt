@@ -5,6 +5,7 @@ import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.ui.ColoredListCellRenderer
+import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.JBColor
 import com.intellij.ui.JBSplitter
 import com.intellij.ui.SearchTextField
@@ -14,11 +15,18 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTabbedPane
+import com.intellij.ui.components.JBTextField
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import dev.fandiidnaf.depforge.bom.BomMember
 import dev.fandiidnaf.depforge.bom.BomService
+import dev.fandiidnaf.depforge.catalog.AliasNormalizer
+import dev.fandiidnaf.depforge.catalog.CatalogAliasValidator
+import dev.fandiidnaf.depforge.catalog.CatalogValidationFeedback
+import dev.fandiidnaf.depforge.catalog.ValidationSeverity
+import dev.fandiidnaf.depforge.catalog.VersionCatalogEngine
+import dev.fandiidnaf.depforge.catalog.VersionCatalogModel
 import dev.fandiidnaf.depforge.compat.CompatibilityEngine
 import dev.fandiidnaf.depforge.compat.CompatibilityStatus
 import dev.fandiidnaf.depforge.model.ArtifactCoordinate
@@ -43,6 +51,7 @@ import java.awt.GridBagLayout
 import java.awt.Insets
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
+import java.io.File
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.DefaultComboBoxModel
@@ -54,7 +63,9 @@ import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
+import javax.swing.event.DocumentEvent
 import javax.swing.event.HyperlinkEvent
+import javax.swing.text.JTextComponent
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
@@ -116,6 +127,20 @@ class SearchAndAddPanel(
     private val applyInModuleCheckbox = JBCheckBox("Apply in target module", DepForgeSettings.getInstance().state.applyPluginsInModuleByDefault)
     private val pluginPolicyRow = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply { isOpaque = false }
 
+    private val installAsPluginCheckbox = JBCheckBox("Install as Gradle Plugin", true).apply {
+        alignmentX = LEFT_ALIGNMENT
+    }
+    private val aliasField = JBTextField(18)
+    private val aliasValidationLabel = JBLabel("").apply {
+        font = font.deriveFont((font.size2D - 1f).coerceAtLeast(11f))
+        alignmentX = LEFT_ALIGNMENT
+    }
+    private val versionKeyCombo = JComboBox<String>().apply { isEditable = true }
+    private val versionKeyValidationLabel = JBLabel("").apply {
+        font = font.deriveFont((font.size2D - 1f).coerceAtLeast(11f))
+        alignmentX = LEFT_ALIGNMENT
+    }
+
     private val optionsPanel = JPanel().apply {
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
         border = JBUI.Borders.empty(6)
@@ -133,7 +158,10 @@ class SearchAndAddPanel(
     private val addButton = JButton("Preview & Add").apply { isEnabled = false }
 
     private var snapshot: ProjectSnapshot = service.getSnapshot()
+    private var catalogModel: VersionCatalogModel = VersionCatalogModel()
     private var selectedArtifact: ArtifactCoordinate? = null
+    private var detectedCompanionPluginId: String? = null
+    private var suppressValidationEvents: Boolean = false
     private val bomMemberCheckboxes = mutableListOf<Pair<BomMember, JBCheckBox>>()
 
     init {
@@ -268,6 +296,22 @@ class SearchAndAddPanel(
         scopeCombo.addActionListener { applyScopeFilter() }
         refreshProjectButton.addActionListener { reloadProjectSnapshot(force = true) }
         moduleCombo.addActionListener { updateSourceSetCombo() }
+        useCatalogCheckbox.addActionListener {
+            selectedArtifact?.let { art -> populateCatalogDefaults(art) }
+            validateCatalogInputs()
+        }
+        installAsPluginCheckbox.addActionListener {
+            pluginPolicyRow.isVisible = installAsPluginCheckbox.isSelected
+            selectedArtifact?.let { art -> populateCatalogDefaults(art) }
+            validateCatalogInputs()
+        }
+        aliasField.document.addDocumentListener(object : DocumentAdapter() {
+            override fun textChanged(e: DocumentEvent) = validateCatalogInputs()
+        })
+        (versionKeyCombo.editor.editorComponent as? JTextComponent)?.document?.addDocumentListener(object : DocumentAdapter() {
+            override fun textChanged(e: DocumentEvent) = validateCatalogInputs()
+        })
+        versionKeyCombo.addActionListener { validateCatalogInputs() }
         resultsList.addListSelectionListener {
             if (!it.valueIsAdjusting) onArtifactSelected(resultsList.selectedValue)
         }
@@ -281,6 +325,9 @@ class SearchAndAddPanel(
 
     fun reloadProjectSnapshot(force: Boolean) {
         snapshot = service.getSnapshot(forceRefresh = force)
+        catalogModel = snapshot.versionCatalogPath?.let(::File)?.takeIf { it.isFile }?.let {
+            VersionCatalogEngine.parse(it.readText())
+        } ?: VersionCatalogModel()
         val targets = snapshot.modules.ifEmpty { listOfNotNull(snapshot.rootBuildFile) }
         moduleCombo.model = DefaultComboBoxModel(targets.toTypedArray())
         updateSourceSetCombo()
@@ -293,6 +340,7 @@ class SearchAndAddPanel(
             c.compileSdk?.let { "SDK $it" }
         )
         constraintsLabel.text = if (parts.isEmpty()) "No constraints detected" else parts.joinToString(" · ")
+        validateCatalogInputs()
     }
 
     private fun updateSourceSetCombo() {
@@ -350,6 +398,7 @@ class SearchAndAddPanel(
 
     private fun onArtifactSelected(art: ArtifactCoordinate?) {
         selectedArtifact = art
+        detectedCompanionPluginId = null
         bomMemberCheckboxes.clear()
         optionsPanel.removeAll()
 
@@ -397,6 +446,9 @@ class SearchAndAddPanel(
         ApplicationManager.getApplication().executeOnPooledThread {
             val pom = service.searchService.fetchPom(artifact.groupId, artifact.artifactId, version, artifact.repoSource, artifact.pluginId)
             val moduleMeta = service.searchService.fetchModuleMetadata(artifact.groupId, artifact.artifactId, version, artifact.repoSource)
+            val companionPlugin = if (artifact.kind == ArtifactKind.LIBRARY) {
+                service.searchService.detectCompanionPluginId(artifact)
+            } else null
             val eval = CompatibilityEngine.evaluate(artifact.groupId, artifact.artifactId, version, snapshot.constraints, pom, moduleMeta)
             val docs = service.docsService.buildDocumentation(artifact, version, pom, moduleMeta)
             val isBom = BomService.isBomArtifact(artifact.groupId, artifact.artifactId, pom)
@@ -406,9 +458,16 @@ class SearchAndAddPanel(
             SwingUtilities.invokeLater {
                 if (selectedArtifact != artifact) return@invokeLater
 
+                detectedCompanionPluginId = companionPlugin
+                if (companionPlugin != null) {
+                    installAsPluginCheckbox.text = "Install as Gradle Plugin ($companionPlugin)"
+                    installAsPluginCheckbox.isSelected = true
+                }
+
                 // Auto-suggest KMP source set from real .module metadata & module .kts sourceSets
                 val targetMod = moduleCombo.selectedItem as? ModuleInfo
-                if (targetMod != null && targetMod.type == ModuleType.KMP && artifact.kind != ArtifactKind.GRADLE_PLUGIN) {
+                val isPluginMode = artifact.kind == ArtifactKind.GRADLE_PLUGIN || (companionPlugin != null && installAsPluginCheckbox.isSelected)
+                if (targetMod != null && targetMod.type == ModuleType.KMP && !isPluginMode) {
                     ModuleMetadataParser.suggestSourceSet(targetMod.sourceSets, moduleMeta, artifact.artifactId)?.let { suggested ->
                         sourceSetCombo.selectedItem = suggested
                     }
@@ -431,10 +490,20 @@ class SearchAndAddPanel(
 
                 bomMemberCheckboxes.clear()
                 optionsPanel.removeAll()
-                if (artifact.kind == ArtifactKind.GRADLE_PLUGIN) {
-                    optionsPanel.add(sectionHeader("Gradle Plugin Scope"))
+                if (companionPlugin != null) {
+                    optionsPanel.add(installAsPluginCheckbox)
+                    optionsPanel.add(Box.createVerticalStrut(4))
+                }
+                if (artifact.kind == ArtifactKind.GRADLE_PLUGIN || companionPlugin != null) {
+                    pluginPolicyRow.isVisible = (artifact.kind == ArtifactKind.GRADLE_PLUGIN || installAsPluginCheckbox.isSelected)
                     optionsPanel.add(pluginPolicyRow)
-                } else if (isBom && bomMembers.isNotEmpty()) {
+                }
+
+                optionsPanel.add(buildCatalogEditorPanel())
+                populateCatalogDefaults(artifact)
+
+                if (isBom && bomMembers.isNotEmpty()) {
+                    optionsPanel.add(Box.createVerticalStrut(6))
                     optionsPanel.add(sectionHeader("BOM Managed Libraries (versionless in TOML)"))
                     bomMembers.take(40).forEach { member ->
                         val cb = JBCheckBox("${member.coordinate} (${member.managedVersion ?: "managed"})", false).apply {
@@ -443,18 +512,15 @@ class SearchAndAddPanel(
                         bomMemberCheckboxes.add(member to cb)
                         optionsPanel.add(cb)
                     }
-                } else {
-                    optionsPanel.add(JBLabel("${artifact.coordinate}:$version").apply {
+                } else if (artifact.kind == ArtifactKind.LIBRARY && companionPlugin == null && docs.kmpTargets.isNotEmpty()) {
+                    optionsPanel.add(Box.createVerticalStrut(4))
+                    optionsPanel.add(JBLabel("KMP targets (.module): ${docs.kmpTargets.joinToString(", ")}").apply {
+                        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
                         alignmentX = LEFT_ALIGNMENT
                     })
-                    if (docs.kmpTargets.isNotEmpty()) {
-                        optionsPanel.add(Box.createVerticalStrut(4))
-                        optionsPanel.add(JBLabel("KMP targets (.module): ${docs.kmpTargets.joinToString(", ")}").apply {
-                            foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-                            alignmentX = LEFT_ALIGNMENT
-                        })
-                    }
                 }
+
+                validateCatalogInputs()
                 optionsPanel.revalidate()
                 optionsPanel.repaint()
 
@@ -482,6 +548,119 @@ class SearchAndAddPanel(
         }
     }
 
+    private fun buildCatalogEditorPanel(): JPanel {
+        val panel = JPanel(GridBagLayout()).apply {
+            isOpaque = false
+            alignmentX = LEFT_ALIGNMENT
+            border = JBUI.Borders.empty(4, 0, 4, 0)
+        }
+        val gbc = GridBagConstraints().apply {
+            insets = Insets(2, 2, 2, 4)
+            fill = GridBagConstraints.HORIZONTAL
+            anchor = GridBagConstraints.WEST
+        }
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.0
+        panel.add(JBLabel("TOML Alias:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        panel.add(aliasField, gbc)
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.gridwidth = 2
+        panel.add(aliasValidationLabel, gbc)
+
+        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 1; gbc.weightx = 0.0
+        panel.add(JBLabel("Version Key:"), gbc)
+        gbc.gridx = 1; gbc.weightx = 1.0
+        panel.add(versionKeyCombo, gbc)
+
+        gbc.gridx = 0; gbc.gridy = 3; gbc.gridwidth = 2
+        panel.add(versionKeyValidationLabel, gbc)
+        return panel
+    }
+
+    private fun populateCatalogDefaults(art: ArtifactCoordinate) {
+        suppressValidationEvents = true
+        try {
+            val useCatalog = useCatalogCheckbox.isSelected
+            aliasField.isEnabled = useCatalog
+            versionKeyCombo.isEnabled = useCatalog
+
+            val pluginMode = effectivePluginId(art) != null
+            val defaultAlias = if (pluginMode) {
+                val pId = effectivePluginId(art)!!
+                catalogModel.findPluginById(pId)?.alias
+                    ?: AliasNormalizer.toKebabAlias(
+                        pId.substringBeforeLast('.'),
+                        pId.substringAfterLast('.'),
+                        catalogModel.plugins.map { it.alias }.toSet()
+                    )
+            } else {
+                catalogModel.findLibraryByCoordinate(art.groupId, art.artifactId)?.alias
+                    ?: AliasNormalizer.toKebabAlias(
+                        art.groupId,
+                        art.artifactId,
+                        catalogModel.libraries.map { it.alias }.toSet()
+                    )
+            }
+            aliasField.text = defaultAlias
+
+            val existingVerKeys = catalogModel.versions.map { it.key }.sortedBy { it.lowercase() }
+            val currentRef = if (pluginMode) {
+                catalogModel.findPluginById(effectivePluginId(art)!!)?.versionRef
+            } else {
+                catalogModel.findLibraryByCoordinate(art.groupId, art.artifactId)?.versionRef
+            }
+            val suggestedKey = currentRef ?: AliasNormalizer.toVersionKey(defaultAlias, existingVerKeys.toSet())
+            val comboItems = (listOf(suggestedKey) + existingVerKeys).distinct()
+            versionKeyCombo.model = DefaultComboBoxModel(comboItems.toTypedArray())
+            versionKeyCombo.selectedItem = suggestedKey
+        } finally {
+            suppressValidationEvents = false
+        }
+    }
+
+    private fun validateCatalogInputs() {
+        if (suppressValidationEvents) return
+        val art = selectedArtifact ?: return
+        if (!useCatalogCheckbox.isSelected) {
+            aliasValidationLabel.text = ""
+            versionKeyValidationLabel.text = ""
+            addButton.isEnabled = true
+            return
+        }
+
+        val pluginId = effectivePluginId(art)
+        val rawAlias = aliasField.text.trim()
+        val aliasFeedback = if (pluginId != null) {
+            CatalogAliasValidator.validatePluginAlias(rawAlias, pluginId, catalogModel)
+        } else {
+            CatalogAliasValidator.validateLibraryAlias(rawAlias, art.groupId, art.artifactId, catalogModel)
+        }
+        applyFeedbackLabel(aliasValidationLabel, aliasFeedback)
+
+        val selectedVersion = (versionCombo.selectedItem as? String).orEmpty()
+        val rawVersionKey = ((versionKeyCombo.editor.item as? String) ?: (versionKeyCombo.selectedItem as? String)).orEmpty().trim()
+        val versionFeedback = CatalogAliasValidator.validateVersionKey(rawVersionKey, selectedVersion, catalogModel)
+        applyFeedbackLabel(versionKeyValidationLabel, versionFeedback)
+
+        addButton.isEnabled = !aliasFeedback.blocksApply && !versionFeedback.blocksApply
+    }
+
+    private fun applyFeedbackLabel(label: JBLabel, feedback: CatalogValidationFeedback) {
+        label.text = feedback.message
+        label.foreground = when (feedback.severity) {
+            ValidationSeverity.ERROR -> UIUtil.getErrorForeground()
+            ValidationSeverity.WARNING -> JBColor(0xB45309, 0xFCD34D)
+            ValidationSeverity.INFO_REUSE -> JBColor(0x15803D, 0x86EFAC)
+            ValidationSeverity.OK -> JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        }
+    }
+
+    private fun effectivePluginId(art: ArtifactCoordinate): String? {
+        if (art.kind == ArtifactKind.GRADLE_PLUGIN && art.pluginId != null) return art.pluginId
+        if (detectedCompanionPluginId != null && installAsPluginCheckbox.isSelected) return detectedCompanionPluginId
+        return null
+    }
+
     private fun previewAndApplyCurrentItem() {
         val targetMod = moduleCombo.selectedItem as? ModuleInfo ?: return
         val art = selectedArtifact ?: return
@@ -489,15 +668,21 @@ class SearchAndAddPanel(
         if (selectedVersion.isBlank()) return
         val selectedSs = (sourceSetCombo.selectedItem as? String)?.takeIf { targetMod.type == ModuleType.KMP && it != "default" }
         val selectedCfg = configCombo.selectedItem as? String ?: "implementation"
+        val customAlias = aliasField.text.trim().takeIf { useCatalogCheckbox.isSelected && it.isNotEmpty() }
+        val customVersionKey = ((versionKeyCombo.editor.item as? String) ?: (versionKeyCombo.selectedItem as? String))
+            ?.trim()?.takeIf { useCatalogCheckbox.isSelected && it.isNotEmpty() }
 
         val plugins = mutableListOf<PlannedPluginInsert>()
         val deps = mutableListOf<PlannedDependencyInsert>()
 
-        if (art.kind == ArtifactKind.GRADLE_PLUGIN && art.pluginId != null) {
+        val pluginId = effectivePluginId(art)
+        if (pluginId != null) {
             plugins.add(
                 PlannedPluginInsert(
-                    pluginId = art.pluginId,
+                    pluginId = pluginId,
                     version = selectedVersion,
+                    preferredAlias = customAlias,
+                    preferredVersionKey = customVersionKey,
                     declareInRootApplyFalse = declareInRootCheckbox.isSelected,
                     applyInTargetModule = applyInModuleCheckbox.isSelected
                 )
@@ -511,7 +696,9 @@ class SearchAndAddPanel(
                     version = selectedVersion,
                     configuration = selectedCfg,
                     targetSourceSet = selectedSs,
-                    isBomPlatform = isBom
+                    isBomPlatform = isBom,
+                    preferredAlias = customAlias,
+                    sharedVersionKey = customVersionKey
                 )
             )
             bomMemberCheckboxes.filter { it.second.isSelected }.forEach { (member, _) ->

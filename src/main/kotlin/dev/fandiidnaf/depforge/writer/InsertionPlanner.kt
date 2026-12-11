@@ -12,6 +12,7 @@ data class PlannedPluginInsert(
     val pluginId: String,
     val version: String,
     val preferredAlias: String? = null,
+    val preferredVersionKey: String? = null,
     val declareInRootApplyFalse: Boolean = true,
     val applyInTargetModule: Boolean = true
 )
@@ -98,8 +99,15 @@ object InsertionPlanner {
                         )
 
                     if (existingPlugin == null) {
-                        val vKey = AliasNormalizer.toVersionKey(alias, model.versions.map { it.key }.toSet())
-                        updatedCatalog = VersionCatalogEngine.upsertVersion(updatedCatalog, vKey, plugin.version)
+                        val candidateKey = plugin.preferredVersionKey?.takeIf { it.isNotBlank() }
+                            ?: AliasNormalizer.toVersionKey(alias, model.versions.map { it.key }.toSet())
+                        val existingVer = model.versions.firstOrNull {
+                            AliasNormalizer.normalize(it.key) == AliasNormalizer.normalize(candidateKey)
+                        }
+                        if (existingVer == null) {
+                            updatedCatalog = VersionCatalogEngine.upsertVersion(updatedCatalog, candidateKey, plugin.version)
+                        }
+                        val vKey = existingVer?.key ?: candidateKey
                         updatedCatalog = VersionCatalogEngine.insertPlugin(updatedCatalog, alias, plugin.pluginId, versionRef = vKey)
                     }
 
