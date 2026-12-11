@@ -6,13 +6,13 @@
 - **Context Menu**: Right-click any `libs.versions.toml`, `build.gradle.kts`, or `build.gradle` file in the Editor or Project View and choose:
   - **Add Dependency with DepForge**
   - **Organize & Sort with DepForge**
-- **Settings**: `Settings / Preferences -> Tools -> DepForge` (or the gear icon in the DepForge header) to configure default sort mode (`Grouped by Category + A–Z` or `Alphabetical (A–Z)`), plugin root declaration defaults, and pre-release visibility.
+- **Settings**: `Settings / Preferences -> Tools -> DepForge` (or the gear icon in the DepForge header) to configure plugin root declaration defaults, catalog auto-creation, and pre-release visibility.
 
 ---
 
 ## 1. `Forge` Tab — Search, Configure, & Add
 
-1. **Search**: Enter a keyword (`sqldelight`, `ktor`, `koin`), group/plugin ID (`app.cash.sqldelight` or prefix `app.cash.sql`), or coordinate (`group:artifact` or `group:partial`).
+1. **Search**: Enter a dependency keyword, group/plugin ID, or coordinate.
 2. **Scope Filter**: Narrow results to `All`, `Libraries`, `Plugins`, or `BOMs`.
 3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`). For KMP modules, DepForge inspects the selected artifact's live `.module` metadata and automatically suggests the matching **Source Set** (`commonMain`, `androidMain`, `iosMain`, `commonTest`), while leaving you free to override it.
 4. **Review Detail Tabs**:
@@ -38,8 +38,7 @@
 
 ---
 
-## 4. `Organizer` Tab — A–Z & Grouped Formatting
+## 4. `Organizer` Tab — Alphabetical (A–Z) Sorting
 
-1. Choose **Grouped by Category + A–Z** (`# --- Category ---` / `// --- config ---`) or **Alphabetical (A–Z)**.
-2. Toggle whether to include `libs.versions.toml` and `build.gradle(.kts)` files.
-3. Click **Preview & Organize** to review the exact diff and apply while preserving custom comments and keeping `platform(...)` BOMs pinned first.
+1. Toggle whether to include `libs.versions.toml` and `build.gradle(.kts)` files.
+2. Click **Preview & Sort A–Z** to review the exact diff and apply while preserving custom comments and keeping `platform(...)` BOMs pinned first.

@@ -1,6 +1,5 @@
 package dev.fandiidnaf.depforge.catalog
 
-import dev.fandiidnaf.depforge.model.SortMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -64,7 +63,7 @@ class VersionCatalogEngineTest {
     }
 
     @Test
-    fun `organize supports grouped alpha and flat alpha while preserving custom comments`() {
+    fun `organize sorts alphabetically A-Z while preserving custom comments`() {
         val messy = """
             [versions]
             retrofit = "2.11.0"
@@ -82,19 +81,14 @@ class VersionCatalogEngineTest {
             android-application = { id = "com.android.application", version = "8.7.0" }
         """.trimIndent()
 
-        val grouped = VersionCatalogEngine.organize(messy, SortMode.GROUPED_ALPHA)
-        assertTrue(grouped.contains("# --- AndroidX & Core ---"))
-        assertTrue(grouped.contains("# --- Networking & Serialization ---"))
-        assertTrue(grouped.contains("# --- Database & Storage ---"))
-        assertTrue(grouped.contains("# Core AndroidX utilities"))
-
-        val flat = VersionCatalogEngine.organize(messy, SortMode.FLAT_ALPHA)
-        assertTrue(!flat.contains("# ---"))
-        val retrofitIdx = flat.indexOf("retrofit = {")
-        val coreIdx = flat.indexOf("androidx-core-ktx = {")
+        val sorted = VersionCatalogEngine.organize(messy)
+        assertTrue(!sorted.contains("# ---"))
+        assertTrue(sorted.contains("# Core AndroidX utilities"))
+        val retrofitIdx = sorted.indexOf("retrofit = {")
+        val coreIdx = sorted.indexOf("androidx-core-ktx = {")
         assertTrue(coreIdx in 1 until retrofitIdx)
-        val androidPluginIdx = flat.indexOf("android-application =")
-        val sqlPluginIdx = flat.indexOf("sqldelight = { id =")
+        val androidPluginIdx = sorted.indexOf("android-application =")
+        val sqlPluginIdx = sorted.indexOf("sqldelight = { id =")
         assertTrue(androidPluginIdx in 1 until sqlPluginIdx)
     }
 }

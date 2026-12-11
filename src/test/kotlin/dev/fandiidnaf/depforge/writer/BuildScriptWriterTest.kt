@@ -1,7 +1,6 @@
 package dev.fandiidnaf.depforge.writer
 
 import dev.fandiidnaf.depforge.model.BuildScriptDsl
-import dev.fandiidnaf.depforge.model.SortMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,7 +108,8 @@ class BuildScriptWriterTest {
             }
         """.trimIndent()
 
-        val organized = BuildScriptWriter.organizeDependencies(messy, SortMode.GROUPED_ALPHA)
+        val organized = BuildScriptWriter.organizeDependencies(messy)
+        assertTrue(!organized.contains("// ---"))
         val bomIdx = organized.indexOf("platform(libs.compose.bom)")
         val apiIdx = organized.indexOf("api(libs.ktor.core)")
         val coreIdx = organized.indexOf("implementation(libs.androidx.core)")

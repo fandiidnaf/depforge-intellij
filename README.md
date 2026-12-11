@@ -20,8 +20,8 @@ Unlike curated-only dependency tools that miss libraries like **SQLDelight**, De
   - Detects BOM artifacts (`packaging=pom` / `<dependencyManagement>`), lists managed libraries inside the BOM with checkboxes, inserts `implementation(platform(...))` at the top of the dependencies block, and writes BOM-managed member entries **without `version.ref`** in `libs.versions.toml`.
 - **Compatibility Engine**
   - Reads project constraints (**Kotlin**, **AGP**, **Gradle**, **`compileSdk`**, **`jvmTarget`**) and flags JVM/Kotlin/SDK mismatches, pre-releases, and **KSP version alignment** (supporting both legacy `<kotlin>-<ksp>` and independent KSP `2.3.0+` versioning).
-- **Alphabetical (A–Z) & Category-Grouped Formatting**
-  - **Smart Positional Insert** places new entries directly in A–Z / category order without scrambling team comments, and the **Format & Organize** tab/context action reorganizes `libs.versions.toml` and `build.gradle(.kts)` / `build.gradle` in **Grouped by Category + A–Z** or **Flat A–Z** mode.
+- **Alphabetical (A–Z) Formatting**
+  - **Smart Positional Insert** places new entries directly in A–Z order without scrambling team comments, and the **Organizer** tab/context action sorts `libs.versions.toml` and `build.gradle(.kts)` / `build.gradle` cleanly A–Z.
 - **Central Update Scanner**
   - Scans both `libs.versions.toml` and hardcoded coordinates in build scripts, classifies **Patch / Minor / Major** bumps with compatibility badges, and supports batch updates.
 - **Clean Right-Sidebar Workspace (`Forge`, `Updates`, `Tree`, `Organizer`)**

@@ -21,9 +21,9 @@ flowchart LR
 
 | Package | Responsibility |
 | :--- | :--- |
-| `model` | Core immutable models: `ProjectSnapshot`, `ModuleInfo`, `ArtifactCoordinate`, `FileChangePreview`, `LibraryCategory`, `SortMode`. |
+| `model` | Core immutable models: `ProjectSnapshot`, `ModuleInfo`, `ArtifactCoordinate`, `FileChangePreview`. |
 | `project` | `ProjectAnalyzer` — parses `settings.gradle(.kts)`, `gradle-wrapper.properties`, `libs.versions.toml`, `build-logic`/`buildSrc`, custom repositories, KMP source sets, and Kotlin/AGP/SDK constraints. |
-| `catalog` | `AliasNormalizer` (kebab/snake/camel/dot equivalence) and `VersionCatalogEngine` (TOML parsing, positional insert, BOM versionless entries, `GROUPED_ALPHA` & `FLAT_ALPHA` organizer). |
+| `catalog` | `AliasNormalizer` (kebab/snake/camel/dot equivalence) and `VersionCatalogEngine` (TOML parsing, A–Z positional insert, BOM versionless entries, A–Z organizer). |
 | `writer` | `BuildScriptWriter` (dual Kotlin/Groovy DSL brace-block writer, 2-file plugin insertion, KMP `sourceSets` routing, `ksp` top-level routing, dependency block organizer) and `InsertionPlanner`. |
 | `repo` | `DiskCache`, `VersionComparator`, `PomParser`, `ModuleMetadataParser` (`.module` target detection & source-set suggestion), `MavenCentralClient`, `GoogleMavenClient`, `GradlePluginPortalClient`, `JitPackClient`, `CustomMavenClient`, and `FederatedSearchService`. |
 | `compat` | `CompatibilityEngine` — evaluates JVM bytecode, Kotlin stdlib, `compileSdk`, pre-release flags, and KSP version alignment (`2.3.0+` standalone vs legacy `<kotlin>-<ksp>`). |
