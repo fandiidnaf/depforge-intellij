@@ -2,16 +2,16 @@
 
 **DepForge** (`dev.fandiidnaf.depforge`) is a native IntelliJ Platform & Android Studio plugin for **multi-repository Gradle dependency, plugin, and BOM management** across **Kotlin Multiplatform (KMP)**, **Android**, **JVM**, and **`build-logic`** projects.
 
-Unlike curated-only dependency tools that miss libraries like **SQLDelight**, DepForge queries **live public & project Maven/Gradle repositories** while combining them with **bundled smart KMP/Android recipes** and **Gradle Module Metadata (`.module`)** inspection.
+Unlike curated-only dependency tools that miss libraries like **SQLDelight**, DepForge queries **live public & project Maven/Gradle repositories** directly with zero hardcoded templates, using **Gradle Module Metadata (`.module`)** and **`.pom`** inspection to understand KMP targets, BOMs, and compatibility.
 
 ---
 
 ## Key Features
 
-- **Federated Multi-Repository Search (No Backend Server)**
+- **Pure Live Federated Multi-Repository Search (No Backend Server, No Templates)**
   - Searches **Maven Central**, **Google Maven** (`dl.google.com` cached XML index), **Gradle Plugin Portal**, **JitPack**, **`mavenLocal()`**, and **custom project repositories** parsed from `settings.gradle(.kts)` / `build.gradle(.kts)` in parallel.
-- **Bundled Smart Recipes + Live Versions**
-  - Built-in ecosystem recipes (**SQLDelight**, **Room**, **Ktor**, **Koin**, **Hilt**, **Compose BOM**, **Firebase BOM**, **OkHttp BOM**, **Retrofit**, **Coil 3**, **Kotlinx Serialization**, **Kotlinx Coroutines**) map companion plugins + KMP source sets automatically while still fetching live versions from official repositories.
+- **Dynamic `.module` & `.pom` Intelligence**
+  - Inspects live Gradle Module Metadata (`.module`) to detect KMP platform targets and automatically suggests the matching KMP source set (`commonMain`, `androidMain`, `iosMain`, `jvmMain`, `commonTest`) declared in your module's `.kts` build file.
 - **KMP, Android, JVM & `build-logic` Detection**
   - Detects module types (`[KMP]`, `[APP]`, `[ANDROID]`, `[JVM]`, `[BUILD-LOGIC]`), available KMP source sets (`commonMain`, `androidMain`, `iosMain`, `jvmMain`, `jsMain`, `wasmJsMain`), and routes compiler configurations (`ksp`, `kapt`) to top-level `dependencies { }` automatically.
 - **2-File Gradle Plugin Application**

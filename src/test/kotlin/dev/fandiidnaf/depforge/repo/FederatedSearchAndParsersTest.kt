@@ -2,7 +2,6 @@ package dev.fandiidnaf.depforge.repo
 
 import dev.fandiidnaf.depforge.model.ArtifactKind
 import dev.fandiidnaf.depforge.model.RepoSource
-import dev.fandiidnaf.depforge.recipes.SmartRecipeCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -60,7 +59,7 @@ class FederatedSearchAndParsersTest {
     }
 
     @Test
-    fun `parses gradle module metadata for kmp targets and jvm version`() {
+    fun `parses gradle module metadata for kmp targets and suggests matching source set`() {
         val moduleJson = """
             {
               "variants": [
@@ -96,23 +95,29 @@ class FederatedSearchAndParsersTest {
         assertEquals(listOf("commonMain", "androidMain", "iosMain"), info.kmpTargets)
         assertEquals("11", info.minJvmVersion)
         assertEquals("1.10.1", info.variantDependencies.first().version)
+
+        val moduleSets = listOf("commonMain", "commonTest", "androidMain", "iosMain")
+        assertEquals("commonMain", ModuleMetadataParser.suggestSourceSet(moduleSets, info, "runtime"))
+        assertEquals("commonTest", ModuleMetadataParser.suggestSourceSet(moduleSets, info, "kotlinx-coroutines-test"))
+        val androidOnly = ModuleMetadataInfo(kmpTargets = listOf("androidMain"), hasGradleMetadata = true)
+        assertEquals("androidMain", ModuleMetadataParser.suggestSourceSet(moduleSets, androidOnly, "android-driver"))
+        val iosOnly = ModuleMetadataInfo(kmpTargets = listOf("iosMain"), hasGradleMetadata = true)
+        assertEquals("iosMain", ModuleMetadataParser.suggestSourceSet(moduleSets, iosOnly, "native-driver"))
     }
 
     @Test
-    fun `federated search finds sqldelight across recipes maven central and gradle plugin portal`() {
+    fun `federated search queries live repositories directly and deduplicates plugin markers`() {
         val responses = mapOf(
             "https://search.maven.org/solrsearch/select?q=sqldelight&rows=25&wt=json" to """
                 {
                   "response": {
                     "docs": [
                       { "g": "app.cash.sqldelight", "a": "runtime", "latestVersion": "2.0.2", "p": "jar" },
-                      { "g": "app.cash.sqldelight", "a": "android-driver", "latestVersion": "2.0.2", "p": "jar" }
+                      { "g": "app.cash.sqldelight", "a": "android-driver", "latestVersion": "2.0.2", "p": "jar" },
+                      { "g": "app.cash.sqldelight", "a": "app.cash.sqldelight.gradle.plugin", "latestVersion": "2.0.2", "p": "pom" }
                     ]
                   }
                 }
-            """.trimIndent(),
-            "https://repo1.maven.org/maven2/app/cash/sqldelight/runtime/maven-metadata.xml" to """
-                <metadata><versioning><versions><version>2.0.1</version><version>2.0.2</version></versions></versioning></metadata>
             """.trimIndent(),
             "https://plugins.gradle.org/m2/app/cash/sqldelight/app.cash.sqldelight.gradle.plugin/maven-metadata.xml" to """
                 <metadata><versioning><versions><version>2.0.2</version></versions></versioning></metadata>
@@ -128,16 +133,12 @@ class FederatedSearchAndParsersTest {
         }
 
         val service = FederatedSearchService(fakeTransport, DiskCache(tempFolder.newFolder("cache")))
-        val result = service.search("sqldelight")
+        val results = service.search("sqldelight")
 
-        assertTrue(result.recipes.any { it.recipe.id == "sqldelight" })
-        val sqlRecipe = result.recipes.first { it.recipe.id == "sqldelight" }
-        assertEquals("2.0.2", sqlRecipe.resolvedPrimaryVersion)
-        assertEquals("2.0.2", sqlRecipe.resolvedPluginVersions["app.cash.sqldelight"])
-
-        assertTrue(result.artifacts.any { it.coordinate == "app.cash.sqldelight:runtime" && it.repoSource == RepoSource.MAVEN_CENTRAL })
-        assertTrue(result.artifacts.any { it.kind == ArtifactKind.GRADLE_PLUGIN && it.pluginId == "app.cash.sqldelight" })
-        assertTrue(SmartRecipeCatalog.all().size >= 10)
+        assertTrue(results.any { it.coordinate == "app.cash.sqldelight:runtime" && it.repoSource == RepoSource.MAVEN_CENTRAL })
+        assertTrue(results.any { it.coordinate == "app.cash.sqldelight:android-driver" })
+        val plugins = results.filter { it.kind == ArtifactKind.GRADLE_PLUGIN && it.pluginId == "app.cash.sqldelight" }
+        assertEquals(1, plugins.size)
     }
 
     @Test

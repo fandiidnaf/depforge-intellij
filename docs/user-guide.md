@@ -13,10 +13,10 @@
 ## 1. `Forge` Tab — Search, Configure, & Add
 
 1. **Search**: Enter a keyword (`sqldelight`, `ktor`, `koin`, `room`, `compose-bom`), exact Maven coordinate (`group:artifact`), or Gradle plugin ID (`app.cash.sqldelight`), or click one of the quick examples (`Try: sqldelight · ktor · koin · room · compose-bom`).
-2. **Scope Filter**: Narrow results to `All`, `Recipes`, `Libraries`, `Plugins`, or `BOMs`.
-3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`), **Source Set** (`commonMain`, `androidMain`, `iosMain`, etc. for KMP), **Config** (`implementation`, `api`, `ksp`, ...), and **Use libs.versions.toml**.
+2. **Scope Filter**: Narrow results to `All`, `Libraries`, `Plugins`, or `BOMs`.
+3. **Target Module & Source Set**: Pick your **Module** (`:shared`, `:androidApp`). For KMP modules, DepForge inspects the selected artifact's live `.module` metadata and automatically suggests the matching **Source Set** (`commonMain`, `androidMain`, `iosMain`, `commonTest`), while leaving you free to override it.
 4. **Review Detail Tabs**:
-   - **Options**: Check companion plugins (`Declare in root (apply false)` + `Apply in target module`), recipe artifacts, or BOM managed members (inserted via `platform(...)` with versionless catalog entries).
+   - **Options**: Toggle plugin 2-file placement (`Declare in root (apply false)` + `Apply in target module`), check BOM managed members (inserted via `platform(...)` with versionless catalog entries), or view detected KMP targets.
    - **Docs**: POM description, KMP targets, license, clickable homepage/GitHub links, and README excerpt.
    - **Tree**: Pre-install POM transitive dependency tree.
 5. Click **Preview & Add** to inspect the exact multi-file diff before writing.

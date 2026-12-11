@@ -3,8 +3,8 @@
 ## 1.0.0
 
 ### Added
-- Federated multi-repository search across Maven Central, Google Maven, Gradle Plugin Portal, JitPack, `mavenLocal()`, and project custom repositories.
-- Bundled smart recipes (`SQLDelight`, `Room`, `Ktor`, `Koin`, `Hilt`, `Compose BOM`, `Firebase BOM`, `OkHttp BOM`, `Retrofit`, `Coil 3`, `Kotlinx Serialization`, `Kotlinx Coroutines`) with live version resolution.
+- Pure live federated multi-repository search across Maven Central, Google Maven, Gradle Plugin Portal, JitPack, `mavenLocal()`, and project custom repositories (no hardcoded templates).
+- Dynamic `.module` & `.pom` inspection for KMP target detection and automatic source-set suggestion based on each module's real `build.gradle(.kts)`.
 - Project analyzer supporting KMP (`commonMain`, `androidMain`, `iosMain`, `jvmMain`, `jsMain`, `wasmJsMain`), Android App/Library, Kotlin JVM, and `build-logic` convention modules.
 - 2-file Gradle plugin insertion (`alias(...) apply false` in root + `alias(...)` in target module) with Kotlin DSL (`.kts`), Groovy DSL (`.gradle`), and `libs.versions.toml` support.
 - BOM detector and handler (`platform(...)` pinning + versionless catalog member entries).
